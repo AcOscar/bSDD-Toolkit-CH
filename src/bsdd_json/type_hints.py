@@ -268,6 +268,9 @@ PROPERTY_STATUS = Literal["Active", "Inactive", "Preview"]
 # Pydantic-validated DateTime adhering to bSDD import rules
 LANGUAGE_ISO_CODE = Literal[
     "EN",
+    "de-CH",
+    "fr-CH",
+    "it-CH",
     "en-GB",
     "nl-NL",
     "nb-NO",
@@ -296,7 +299,6 @@ LANGUAGE_ISO_CODE = Literal[
     "en-CA",
     "lt-LT",
     "da-DK",
-    "de-CH",
     "et-EE",
     "cs-CZ",
     "nn-NO",
@@ -322,6 +324,7 @@ CLASS_RELATION_TYPE = Literal[
 PROPERTY_RELATION_TYPE = Literal["HasReference", "IsEqualTo", "IsSimilarTo"]
 
 DATATYPE_TYPE = Literal["Boolean", "Character", "Integer", "Real", "String", "Time"]
+
 UNITS_TYPE = Literal[
     "N",
     "mm",
