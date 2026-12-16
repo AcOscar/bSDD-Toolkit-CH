@@ -937,6 +937,8 @@ UNITS_TYPE = Literal[
     "Wh/°C",
 ]
 DOCUMENT_TYPE = Literal[
+    "KBOB-IPB Annexe C",
+    "KBOB-IPB Anhang C",
     "CR 12793:1997",
     "CR 13933:2000",
     "CEN/TR 15697:2008",
