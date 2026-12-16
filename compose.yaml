@@ -1,7 +1,7 @@
 # bSDD Toolkit (web app)
 #
-#   curl -O https://raw.githubusercontent.com/c-mellueh/bSDD-Toolkit/main/compose.yaml
-#   curl -o .env https://raw.githubusercontent.com/c-mellueh/bSDD-Toolkit/main/.env.example
+#   curl -O https://raw.githubusercontent.com/acoscar/bSDD-Toolkit-CH/main/compose.yaml
+#   curl -o .env https://raw.githubusercontent.com/acoscar/bSDD-Toolkit-CH/main/.env.example
 #   # edit .env, then:
 #   docker compose up -d        ->  http://localhost:8000
 #
