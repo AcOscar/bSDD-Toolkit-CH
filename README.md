@@ -2,7 +2,7 @@
 
 # bSDD-Toolkit-CH
 
-This is a fork of the fabouluse bSDD-Toolkit from https://github.com/c-mellueh/bSDD-Toolkit to implement swiss specific requiremnets from the bdCH https://bauen-digital.ch/publikationen/datadictionaries/
+This is a fork of the excellent bSDD toolkit from https://github.com/c-mellueh/bSDD-Toolkit, designed to implement the Switzerland-specific requirements of the bdCH https://bauen-digital.ch/publikationen/datadictionaries/
 
 Visual editor and Python toolkit for working with buildingSMART Data Dictionary (bSDD) JSON.
 
