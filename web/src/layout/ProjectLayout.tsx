@@ -268,7 +268,7 @@ function Header({ mobileOpen, toggleMobile }: { mobileOpen: boolean; toggleMobil
       <UnstyledButton onClick={() => navigate("/")} visibleFrom="xs" aria-label={t("Start page")}>
         <Group gap={8} wrap="nowrap">
           <img src="/favicon.svg" width={26} height={26} alt="" />
-          <Text fw={700} visibleFrom="md">bSDD Toolkit</Text>
+          <Text fw={700} visibleFrom="md">bSDD Toolkit CH</Text>
         </Group>
       </UnstyledButton>
       <Divider orientation="vertical" visibleFrom="md" />
