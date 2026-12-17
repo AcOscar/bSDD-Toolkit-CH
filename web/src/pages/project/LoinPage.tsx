@@ -8,7 +8,7 @@ export function LoinPage() {
     <div className="page fill">
       <div className="page-inner fill">
         <Title order={2} mb={2}>{t("Level of Information Need")}</Title>
-        <Text c="dimmed" mb="md">{t("Define which classes and properties are required for which purpose and milestone (ISO 7817-3). Exports can be limited to these selections.")}</Text>
+        <Text c="dimmed" mb="md">{t("Define which classes and properties are required for which use case and milestone (ISO 7817-3). Exports can be limited to these selections.")}</Text>
         <div style={{ flex: 1, minHeight: 0 }}>
           <LoinEditor inline />
         </div>

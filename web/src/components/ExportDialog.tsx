@@ -122,7 +122,7 @@ export function ExportDialog() {
         )}
         {(scope === "loin" || kind === "iso7817") && (
           <>
-            {filled.length === 0 && <Alert color="yellow">{t("No combination is ticked in the purpose × milestone matrix yet. Open Information need (LOIN) to set it up.")}</Alert>}
+            {filled.length === 0 && <Alert color="yellow">{t("No combination is ticked in the use case × milestone matrix yet. Open Information need (LOIN) to set it up.")}</Alert>}
             {loin && (loin.purposes ?? []).length > 0 && (loin.milestones ?? []).length > 0 && (
               <>
                 <Text size="sm" c="dimmed">{t("Choose the combinations to export. Hold the left mouse button and drag over cells to set them all to the same value.")}</Text>
@@ -130,7 +130,7 @@ export function ExportDialog() {
                   loin={loin}
                   isOn={(k) => specs.includes(k)}
                   onChange={(keys, value) => setSpecs((cur) => (value ? [...new Set([...cur, ...keys])] : cur.filter((k) => !keys.includes(k))))}
-                  unavailable={(k) => (filled.includes(k) ? undefined : t("Not ticked in the purpose × milestone matrix"))}
+                  unavailable={(k) => (filled.includes(k) ? undefined : t("Not ticked in the use case × milestone matrix"))}
                   extra={(k) => {
                     const n = loin.specs?.[k]?.classes?.length ?? 0;
                     return <Badge size="sm" variant={n ? "light" : "outline"} color={n ? "blue" : "gray"}>{n ? t("{{n}} classes", { n }) : t("empty")}</Badge>;
@@ -173,7 +173,7 @@ export function ExportDialog() {
             </Grid>
             <Divider label={t("Metadata")} />
             <Grid>
-              {[["title", "Title"], ["description", "Description"], ["author", "Author (e-mail)"], ["copyright", "Copyright"], ["version", "Version"], ["purpose", "Purpose"], ["milestone", "Milestone"]].map(([k, label]) => (
+              {[["title", "Title"], ["description", "Description"], ["author", "Author (e-mail)"], ["copyright", "Copyright"], ["version", "Version"], ["purpose", "Use Case"], ["milestone", "Milestone"]].map(([k, label]) => (
                 <Grid.Col span={k === "description" ? 12 : 6} key={k}>
                   <TextInput label={t(label)} value={meta[k] ?? ""} onChange={(e) => setMeta({ [k]: e.currentTarget.value })} />
                 </Grid.Col>
@@ -183,7 +183,7 @@ export function ExportDialog() {
             </Grid>
           </>
         )}
-        {kind === "iso7817" && <Text size="xs" c="dimmed">{t("Exports the selected purpose × milestone specifications as ISO 7817-3 XML.")}</Text>}
+        {kind === "iso7817" && <Text size="xs" c="dimmed">{t("Exports the selected use case × milestone specifications as ISO 7817-3 XML.")}</Text>}
         <Group justify="flex-end">
           <Button variant="default" onClick={close}>{t("Cancel")}</Button>
           <Button onClick={run} loading={busy} disabled={(scope === "loin" || kind === "iso7817") && specs.length === 0}>{t("Export")}</Button>

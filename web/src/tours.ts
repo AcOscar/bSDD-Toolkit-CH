@@ -86,7 +86,7 @@ export const editorTour = (t: TFunction): TourStep[] => [
     target: "nav-loin",
     placement: "right",
     title: t("Information need (LOIN)"),
-    body: t("Define purposes and milestones and decide which classes and properties are needed for each combination. The exports can be limited to this selection."),
+    body: t("Define use cases and milestones and decide which classes and properties are needed for each combination. The exports can be limited to this selection."),
   },
   {
     target: "nav-graph",

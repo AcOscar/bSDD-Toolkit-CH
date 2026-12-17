@@ -132,7 +132,7 @@ export function LoinMatrix({
             <Table.Th>
               <Group gap={8} wrap="nowrap" align="center">
                 <Check state={state(all)} disabled={none(all)} onClick={() => flip(all)} label={t("All")} size={18} />
-                <Text size="xs" c="dimmed" style={{ whiteSpace: "normal", lineHeight: 1.3 }}>{t("Purpose")} ↓<br />{t("Milestone")} →</Text>
+                <Text size="xs" c="dimmed" style={{ whiteSpace: "normal", lineHeight: 1.3 }}>{t("Use Case")} ↓<br />{t("Milestone")} →</Text>
               </Group>
             </Table.Th>
             {milestones.map((m) => {

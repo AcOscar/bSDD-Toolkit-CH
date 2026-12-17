@@ -80,7 +80,7 @@ export function SettingsDialog() {
         <Divider label={t("Export")} />
         <Switch
           label={t("Same selection in all exports")}
-          description={t("The scope and the purpose × milestone combinations chosen in one export (e.g. Excel) are used in all other exports (IDS, ISO, Revit) too.")}
+          description={t("The scope and the use case × milestone combinations chosen in one export (e.g. Excel) are used in all other exports (IDS, ISO, Revit) too.")}
           checked={s.syncExportSelection}
           onChange={(e) => s.set({ syncExportSelection: e.currentTarget.checked })}
         />

@@ -15,6 +15,7 @@ export const DATA_TYPES = ["Boolean", "Character", "Integer", "Real", "String", 
 export const PROPERTY_VALUE_KINDS = ["Single", "Range", "List", "Complex", "ComplexList"];
 export const CLASS_RELATION_TYPES = ["HasMaterial", "HasReference", "IsEqualTo", "IsSimilarTo", "IsParentOf", "IsChildOf", "HasPart", "IsPartOf"];
 export const PROPERTY_RELATION_TYPES = ["HasReference", "IsEqualTo", "IsSimilarTo"];
+export const PURPOSE_RELATION_TYPES = ["HasReference", "IsEqualTo", "IsSimilarTo", "IsParentOf", "IsChildOf", "HasPart", "IsPartOf"];
 export const BASE_URI = "https://identifier.buildingsmart.org";
 
 export interface Indexes {

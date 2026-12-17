@@ -9,7 +9,7 @@ import { downloadFile, readFileText } from "../api";
 import { GOP, cpName } from "../model";
 import { attempt, notifyOk } from "../notify";
 import { op, useProject } from "../state/project";
-import { useUi } from "../state/ui";
+import { openUi, useUi } from "../state/ui";
 import type { BsddClass, ClassProperty, LoinActor, LoinEntry, LoinSpec, LoinState } from "../types";
 import { askConfirm, askText } from "./dialogs";
 import { editClassPopup, editClassPropertyPopup, editPropertyPopup } from "./popupEdit";
@@ -65,8 +65,8 @@ export function LoinEditor({ inline }: { inline?: boolean } = {}) {
       <Tabs value={tab} onChange={setTab} style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <Tabs.List mb="sm">
           <Tabs.Tab value="selection">{t("Specifications")}</Tabs.Tab>
-          <Tabs.Tab value="matrix">{t("Purpose × milestone matrix")} <Badge size="xs" variant="light" color="gray" ml={4}>{active.size}</Badge></Tabs.Tab>
-          <Tabs.Tab value="setup">{t("Purposes, milestones & actors")}</Tabs.Tab>
+          <Tabs.Tab value="matrix">{t("Use Case × milestone matrix")} <Badge size="xs" variant="light" color="gray" ml={4}>{active.size}</Badge></Tabs.Tab>
+          <Tabs.Tab value="setup">{t("Use Cases, milestones & actors")}</Tabs.Tab>
           <Group gap="xs" ml="auto">
             {!ro && <FileButton onChange={importXml} accept=".xml,application/xml">
               {(props) => <Button {...props} variant="default" leftSection={<IconUpload size={14} />}>{t("Import XML")}</Button>}
@@ -76,7 +76,7 @@ export function LoinEditor({ inline }: { inline?: boolean } = {}) {
         </Tabs.List>
         <Tabs.Panel value="selection" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <Group gap="sm" mb="sm" align="flex-end" wrap="wrap">
-            <Select label={t("Purpose")} data={purposes.map((x) => ({ value: x.guid, label: x.name }))} value={p} onChange={setPurpose} allowDeselect={false} w={220} />
+            <Select label={t("Use Case")} data={purposes.map((x) => ({ value: x.guid, label: x.name }))} value={p} onChange={setPurpose} allowDeselect={false} w={220} />
             <Select
               label={t("Milestone")}
               data={milestones.map((x) => ({ value: x.guid, label: p && !active.has(specKey(p, x.guid)) ? `${x.name} · ${t("not in matrix")}` : x.name }))}
@@ -90,7 +90,7 @@ export function LoinEditor({ inline }: { inline?: boolean } = {}) {
           {key && !active.has(key) && (
             <Alert color="yellow" variant="light" mb="sm" py={6}>
               <Group justify="space-between" gap="xs">
-                <Text size="sm">{t("This combination is not ticked in the purpose × milestone matrix and is not exported. Including classes ticks it automatically.")}</Text>
+                <Text size="sm">{t("This combination is not ticked in the use case × milestone matrix and is not exported. Including classes ticks it automatically.")}</Text>
                 {!ro && <Button size="compact-sm" variant="light" onClick={() => attempt(() => op("loin.set_matrix", { keys: [key], active: true }))}>{t("Tick in matrix")}</Button>}
               </Group>
             </Alert>
@@ -102,7 +102,7 @@ export function LoinEditor({ inline }: { inline?: boolean } = {}) {
               <PsetPanel specKey={key} spec={spec} />
             </div>
           ) : (
-            <Text c="dimmed">{t("Add a purpose and a milestone first.")}</Text>
+            <Text c="dimmed">{t("Add a use case and a milestone first.")}</Text>
           )}
         </Tabs.Panel>
         <Tabs.Panel value="matrix" style={{ overflow: "auto", minHeight: 0 }}>
@@ -119,7 +119,7 @@ export function LoinEditor({ inline }: { inline?: boolean } = {}) {
         <Tabs.Panel value="setup" style={{ overflow: "auto", minHeight: 0 }}>
           <fieldset disabled={ro} className="ro-fieldset">
           <Grid>
-            <Grid.Col span={{ base: 12, md: 6 }}><EntryList kind="purpose" title={t("Purposes")} items={purposes} /></Grid.Col>
+            <Grid.Col span={{ base: 12, md: 6 }}><EntryList kind="purpose" title={t("Use Cases")} items={purposes} /></Grid.Col>
             <Grid.Col span={{ base: 12, md: 6 }}><EntryList kind="milestone" title={t("Milestones")} items={milestones} /></Grid.Col>
             <Grid.Col span={{ base: 12, md: 6 }}><ActorForm which="providing" title={t("Providing actor")} actor={loin.providing_actor} /></Grid.Col>
             <Grid.Col span={{ base: 12, md: 6 }}><ActorForm which="receiving" title={t("Receiving actor")} actor={loin.receiving_actor} /></Grid.Col>
@@ -458,7 +458,7 @@ function MatrixPanel({ loin, active, onOpen }: { loin: LoinState; active: Set<st
   return (
     <Stack gap="sm">
       <Text size="sm" c="dimmed">
-        {t("Tick which purpose is required at which milestone. Only ticked combinations are offered for export – also empty ones, which are exported as specifications without classes.")}{" "}
+        {t("Tick which use case is required at which milestone. Only ticked combinations are offered for export – also empty ones, which are exported as specifications without classes.")}{" "}
         {!ro && t("Hold the left mouse button and drag over cells to set them all to the same value.")}
       </Text>
       <LoinMatrix
@@ -495,8 +495,12 @@ function Wrap({ inline, close, title, children }: { inline?: boolean; close: () 
 function EntryList({ kind, title, items }: { kind: "purpose" | "milestone"; title: string; items: LoinEntry[] }) {
   const { t } = useTranslation();
   const add = async () => {
+    if (kind === "purpose") {
+      openUi({ purposeEditor: {} });
+      return;
+    }
     const name = await askText(title, t("Name"));
-    if (name) await attempt(() => op(kind === "purpose" ? "loin.add_purpose" : "loin.add_milestone", { name }));
+    if (name) await attempt(() => op("loin.add_milestone", { name }));
   };
   const move = (i: number, dir: -1 | 1) => {
     const order = items.map((x) => x.guid);

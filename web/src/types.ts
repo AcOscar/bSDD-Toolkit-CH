@@ -23,6 +23,13 @@ export interface PropertyRelation {
   OwnedUri?: string;
 }
 
+export interface PurposeRelation {
+  RelationType: string;
+  RelatedPurposeUri: string;
+  RelatedPurposeName?: string;
+  OwnedUri?: string;
+}
+
 export interface ClassProperty {
   Code: string;
   PropertyCode?: string;
@@ -92,6 +99,17 @@ export interface Dictionary {
 export interface LoinEntry {
   guid: string;
   name: string;
+  description?: string | null;
+  process_owner?: string | null;
+  data_owner?: string | null;
+  trigger?: string | null;
+  target_benefit?: string | null;
+  short_process?: string | null;
+  waveware_modules?: string | null;
+  operational_data_maintenance?: string | null;
+  interfaces?: string | null;
+  normative_basis?: string | null;
+  relations?: PurposeRelation[];
   date?: string | null;
 }
 

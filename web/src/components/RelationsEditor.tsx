@@ -5,19 +5,20 @@ import { IconAlertTriangle, IconClipboardList, IconCopy, IconDots, IconExternalL
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EDGE_STYLE, type EdgeKind } from "../graph/model";
-import { CLASS_RELATION_TYPES, PROPERTY_RELATION_TYPES, internalCode, isUri } from "../model";
+import { CLASS_RELATION_TYPES, PROPERTY_RELATION_TYPES, PURPOSE_RELATION_TYPES, internalCode, isUri } from "../model";
 import { notifyOk } from "../notify";
-import { openClass, openProperty } from "../state/nav";
+import { openClass, openProperty, openPurpose } from "../state/nav";
 import { useProject } from "../state/project";
 import { storageGet, storageSet, useSettings } from "../state/settings";
-import type { ClassRelation, PropertyRelation } from "../types";
+import type { ClassRelation, PropertyRelation, PurposeRelation } from "../types";
 import { Toggle } from "./Toggle";
 import { editClassPopup, editPropertyPopup, useClicks } from "./popupEdit";
 
-type AnyRelation = ClassRelation | PropertyRelation;
+type RelationKind = "class" | "property" | "purpose";
+type AnyRelation = ClassRelation | PropertyRelation | PurposeRelation;
 type Status = "internal" | "external" | "unknown";
 
-export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind: "class" | "property"; relations: AnyRelation[]; onChange: (r: AnyRelation[]) => void; selfCode?: string }) {
+export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind: RelationKind; relations: AnyRelation[]; onChange: (r: AnyRelation[]) => void; selfCode?: string }) {
   const { t } = useTranslation();
   const clicks = useClicks();
   const doc = useProject((s) => s.doc);
@@ -34,10 +35,12 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const d = doc?.dictionary;
-  const useOwnUri = !!d?.UseOwnUri;
-  const types = kind === "class" ? CLASS_RELATION_TYPES : PROPERTY_RELATION_TYPES;
-  const uriKey = kind === "class" ? "RelatedClassUri" : "RelatedPropertyUri";
-  const nameKey = kind === "class" ? "RelatedClassName" : "RelatedPropertyName";
+  const purposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
+  const purposesByGuid = useMemo(() => new Map(purposes.map((p) => [p.guid, p])), [purposes]);
+  const useOwnUri = !!d?.UseOwnUri && kind !== "purpose";
+  const types = kind === "class" ? CLASS_RELATION_TYPES : kind === "property" ? PROPERTY_RELATION_TYPES : PURPOSE_RELATION_TYPES;
+  const uriKey = kind === "class" ? "RelatedClassUri" : kind === "property" ? "RelatedPropertyUri" : "RelatedPurposeUri";
+  const nameKey = kind === "class" ? "RelatedClassName" : kind === "property" ? "RelatedPropertyName" : "RelatedPurposeName";
   const ikind = kind === "class" ? "class" : "prop";
 
   const options = useMemo(() => {
@@ -47,12 +50,24 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         .filter((c) => c.Code !== selfCode && (type !== "HasMaterial" || c.ClassType === "Material"))
         .map((c) => ({ value: c.Code, label: `${c.Name} (${c.Code})` }));
     }
+    if (kind === "purpose") {
+      return purposes
+        .filter((p) => p.guid !== selfCode)
+        .map((p) => ({ value: p.guid, label: `${p.name} (${p.guid.slice(0, 8)})` }));
+    }
     return (d.Properties ?? []).filter((p) => p.Code !== selfCode).map((p) => ({ value: p.Code, label: `${p.Name} (${p.Code})` }));
-  }, [d, kind, type, selfCode]);
+  }, [d, kind, type, selfCode, purposes]);
 
-  /** Resolve a code or URI: internal item code, external URI or unknown. */
+  /** Resolve a code/GUID or URI: internal item, external URI or unknown. */
   const resolve = (ref: string): { status: Status; code?: string } => {
     if (!ref || !d) return { status: "unknown" };
+    if (kind === "purpose") {
+      if (purposesByGuid.has(ref)) return { status: "internal", code: ref };
+      const byName = purposes.find((p) => p.name.toLowerCase() === ref.toLowerCase());
+      if (byName) return { status: "internal", code: byName.guid };
+      if (isUri(ref)) return { status: "external" };
+      return { status: "unknown" };
+    }
     const has = (c: string) => (kind === "class" ? idx.classes.has(c) : idx.properties.has(c));
     if (has(ref)) return { status: "internal", code: ref };
     if (isUri(ref)) {
@@ -63,14 +78,20 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     return { status: "unknown" };
   };
   const nameOf = (r: any, code?: string) => {
-    if (code) return (kind === "class" ? idx.classes.get(code)?.Name : idx.properties.get(code)?.Name) ?? code;
+    if (code) {
+      if (kind === "class") return idx.classes.get(code)?.Name ?? code;
+      if (kind === "purpose") return purposesByGuid.get(code)?.name ?? code;
+      return idx.properties.get(code)?.Name ?? code;
+    }
     const uri: string = r[uriKey] ?? "";
     return r[nameKey] || (isUri(uri) ? uri.split("/").pop() : uri);
   };
-  // the option label was picked from the autocomplete → take the code
-  const targetRef = options.find((o) => o.label === target)?.value ?? target.trim();
-  const targetStatus = resolve(targetRef).status;
-  const targetValid = !!targetRef && targetStatus !== "unknown";
+  // the option label was picked from the autocomplete → take the code/GUID
+  const rawTarget = options.find((o) => o.label === target)?.value ?? target.trim();
+  const targetResolved = resolve(rawTarget);
+  const targetRef = kind === "purpose" && targetResolved.code ? targetResolved.code : rawTarget;
+  const targetStatus = targetResolved.status;
+  const targetValid = !!targetRef && targetStatus !== "unknown" && targetRef !== selfCode;
 
   const rows = useMemo(
     () =>
@@ -158,7 +179,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         continue;
       }
       existing.add(key);
-      next.push(make(relType, ref));
+      next.push(make(relType, kind === "purpose" && res.code ? res.code : ref));
     }
     onChange(next);
     return { added: next.length - relations.length, skipped };
@@ -198,7 +219,13 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
           data={options}
           value={target}
           onChange={setTarget}
-          placeholder={kind === "class" ? t("Target class: name, code or URI…") : t("Target property: name, code or URI…")}
+          placeholder={
+            kind === "class"
+              ? t("Target class: name, code or URI…")
+              : kind === "purpose"
+                ? t("Target use case: name, GUID or URI…")
+                : t("Target property: name, code or URI…")
+          }
           style={{ flex: "1 1 240px" }}
           limit={50}
           error={target && !targetValid ? true : undefined}
@@ -316,7 +343,11 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
                   <Table.Td>
                     <Group gap={6} wrap="nowrap" px={8} style={{ minWidth: 0 }}>
                       {status === "internal" && code ? (
-                        <Anchor size="sm" truncate {...clicks(() => (kind === "class" ? openClass(code) : openProperty(code)), () => (kind === "class" ? editClassPopup(code) : editPropertyPopup(code)))}>{nameOf(r, code)}</Anchor>
+                        kind === "purpose" ? (
+                          <Anchor size="sm" truncate onClick={() => openPurpose(code)}>{nameOf(r, code)}</Anchor>
+                        ) : (
+                          <Anchor size="sm" truncate {...clicks(() => (kind === "class" ? openClass(code) : openProperty(code)), () => (kind === "class" ? editClassPopup(code) : editPropertyPopup(code)))}>{nameOf(r, code)}</Anchor>
+                        )
                       ) : status === "external" ? (
                         <>
                           <IconWorld size={14} style={{ flex: "none", opacity: 0.6 }} />
@@ -372,7 +403,11 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
           <Stack align="center" gap={4} p="lg">
             <Text size="sm" c="dimmed">{t("No relations")}</Text>
             <Text size="xs" c="dimmed">
-              {kind === "class" ? t("Link this class to other classes of this or another bSDD dictionary.") : t("Link this property to other properties of this or another bSDD dictionary.")}
+              {kind === "class"
+                ? t("Link this class to other classes of this or another bSDD dictionary.")
+                : kind === "purpose"
+                  ? t("Link this use case to other use cases or external references.")
+                  : t("Link this property to other properties of this or another bSDD dictionary.")}
             </Text>
           </Stack>
         )}
@@ -390,7 +425,7 @@ function PasteDialog(props: {
   types: { value: string; label: string }[];
   renderType: (o: { option: { value: string; label: string } }) => React.ReactNode;
   initialType: string;
-  kind: "class" | "property";
+  kind: RelationKind;
   onAdd: (type: string, refs: string[]) => { added: number; skipped: number };
 }) {
   const { t } = useTranslation();
@@ -408,7 +443,7 @@ function PasteDialog(props: {
       <Stack gap="xs">
         <Select label={t("Relation")} data={props.types} value={type} onChange={(v) => setType(v ?? type)} allowDeselect={false} renderOption={props.renderType} comboboxProps={{ zIndex: 500 }} />
         <Textarea
-          label={props.kind === "class" ? t("Target classes") : t("Target properties")}
+          label={props.kind === "class" ? t("Target classes") : props.kind === "purpose" ? t("Target use cases") : t("Target properties")}
           description={t("One code or bSDD URI per line. Unknown, duplicate and self references are skipped.")}
           autosize
           minRows={6}
