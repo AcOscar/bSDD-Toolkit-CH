@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { takeReopenFlag } from "../bsddAuth";
 import { api } from "../api";
 import { DownloadDialog } from "../components/DownloadDialog";
+import { useResources } from "../components/fields";
 import { useDictionaryUpload } from "../components/useDictionaryUpload";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { notifyError } from "../notify";
@@ -140,11 +141,13 @@ export function ThemeSwitch() {
   );
 }
 
-const LANGUAGES = ["en-GB", "en-US", "de-DE", "nl-NL", "fr-FR", "it-IT", "es-ES", "sv-SE", "nb-NO", "pl-PL", "da-DK", "fi-FI", "cs-CZ"];
+const FALLBACK_LANGUAGES = ["EN", "de-CH", "fr-CH", "it-CH", "en-GB", "en-US", "de-DE", "nl-NL", "fr-FR", "it-IT", "es-ES", "sv-SE", "nb-NO", "pl-PL", "da-DK", "fi-FI", "cs-CZ"];
 
 function NewDictionaryModal({ opened, onClose, onCreated }: { opened: boolean; onClose: () => void; onCreated: (id: string, name: string) => void }) {
   const { t } = useTranslation();
-  const [form, setForm] = useState({ DictionaryName: "", OrganizationCode: "", DictionaryCode: "", DictionaryVersion: "0.0.1", LanguageIsoCode: "de-DE" });
+  const res = useResources();
+  const languages = res.languages.length ? [...new Set(res.languages.map((l) => l.IsoCode))] : FALLBACK_LANGUAGES;
+  const [form, setForm] = useState({ DictionaryName: "", OrganizationCode: "", DictionaryCode: "", DictionaryVersion: "0.0.1", LanguageIsoCode: "de-CH" });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.currentTarget.value });
   const versionOk = /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){0,2}$/.test(form.DictionaryVersion);
@@ -167,7 +170,7 @@ function NewDictionaryModal({ opened, onClose, onCreated }: { opened: boolean; o
         <Grid.Col span={6}><TextInput label={t("Dictionary code")} value={form.DictionaryCode} onChange={set("DictionaryCode")} placeholder="default" /></Grid.Col>
         <Grid.Col span={6}><TextInput label={t("Version")} value={form.DictionaryVersion} onChange={set("DictionaryVersion")} error={!versionOk && t("e.g. 1.0.0")} /></Grid.Col>
         <Grid.Col span={6}>
-          <Select label={t("Language")} data={LANGUAGES} value={form.LanguageIsoCode} onChange={(v) => setForm({ ...form, LanguageIsoCode: v ?? "en-GB" })} searchable />
+          <Select label={t("Language")} data={languages} value={form.LanguageIsoCode} onChange={(v) => setForm({ ...form, LanguageIsoCode: v ?? "de-CH" })} searchable />
         </Grid.Col>
       </Grid>
       <Group justify="flex-end" mt="md">

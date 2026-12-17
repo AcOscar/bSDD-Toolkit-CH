@@ -453,7 +453,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
         if name not in files:
             raise HTTPException(404)
-        return JSONResponse(ifc_service.resource_json(files[name]), headers={"Cache-Control": "public, max-age=86400"})
+        return JSONResponse(ifc_service.resource_json(files[name]), headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/shell/bsdd_json.zip")
     async def shell_package() -> Response:
