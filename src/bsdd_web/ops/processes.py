@@ -5,7 +5,10 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from bsdd_json.utils import property_utils as prop_utils
+
 from . import Ctx, OpError, op
+from .helpers import GOP
 
 ENTRY_TEXT_FIELDS = (
     "description",
@@ -77,25 +80,66 @@ def _target_lookup(ctx: Ctx) -> dict[str, tuple[str, dict[str, Any]]]:
     return out
 
 
+def _cp_display_name(ctx: Ctx, cls, cp) -> str:
+    prop_name = prop_utils.get_name(cp) or cp.Code
+    if cp.PropertySet:
+        return f"{cls.Name} › {cp.PropertySet} › {prop_name}"
+    return f"{cls.Name} › {prop_name}"
+
+
+def _demand_target_lookup(ctx: Ctx) -> dict[str, tuple[str, str]]:
+    """Map ref -> (target_kind, display_name) for Groups of Properties and ClassProperties."""
+    out: dict[str, tuple[str, str]] = {}
+    for cls in ctx.d.Classes:
+        if cls.ClassType == GOP:
+            out[cls.Code] = ("gop", cls.Name)
+        else:
+            for cp in cls.ClassProperties:
+                out[f"{cls.Code}/{cp.Code}"] = ("class_property", _cp_display_name(ctx, cls, cp))
+    return out
+
+
+def refresh_process_demand_names(ctx: Ctx) -> None:
+    """Keep cached target names for GOP / ClassProperty relations in sync with dictionary renames."""
+    if not ctx.extras.processes:
+        return
+    demand = _demand_target_lookup(ctx)
+    for pr in ctx.extras.processes:
+        for rel in pr.get("relations") or []:
+            ref = rel.get("RelatedProcessUri")
+            if ref in demand:
+                tkind, dname = demand[ref]
+                rel["RelatedTargetKind"] = tkind
+                rel["RelatedProcessName"] = dname
+
+
 def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
     targets = _target_lookup(ctx)
+    demand = _demand_target_lookup(ctx) if owner_kind == "process" else {}
     uk = _uri_key(owner_kind)
     nk = _name_key(owner_kind)
     out: list[dict[str, Any]] = []
     for item in raw:
-        rtype = (item.get("RelationType") or "").strip()
-        if rtype not in ENTRY_RELATION_TYPES:
-            raise OpError(f"Invalid relation type '{rtype}'")
         target = (item.get(uk) or "").strip()
         if not target:
             raise OpError("Relation target must not be empty")
+        rtype = (item.get("RelationType") or ("HasReference" if target in demand else "")).strip()
+        if rtype not in ENTRY_RELATION_TYPES:
+            raise OpError(f"Invalid relation type '{rtype}'")
         rel: dict[str, Any] = {"RelationType": rtype, uk: target}
         if target in targets:
             tkind, tentry = targets[target]
             rel[nk] = tentry["name"]
             rel["RelatedTargetKind"] = tkind
-        elif item.get(nk):
-            rel[nk] = str(item[nk]).strip()
+        elif target in demand:
+            tkind, dname = demand[target]
+            rel[nk] = dname
+            rel["RelatedTargetKind"] = tkind
+        else:
+            if item.get(nk):
+                rel[nk] = str(item[nk]).strip()
+            if item.get("RelatedTargetKind") in ("purpose", "process", "gop", "class_property"):
+                rel["RelatedTargetKind"] = item["RelatedTargetKind"]
         if item.get("OwnedUri"):
             rel["OwnedUri"] = str(item["OwnedUri"]).strip()
         out.append(rel)

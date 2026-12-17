@@ -1,6 +1,6 @@
-import { ActionIcon, Group, Tooltip } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Group, Tooltip } from "@mantine/core";
 import { useReadOnly } from "../state/readonly";
-import { IconCheck, IconClipboard, IconCopy, IconEdit, IconLink, IconListSearch, IconLock, IconPlus, IconRefresh, IconTrash } from "@tabler/icons-react";
+import { IconCheck, IconClipboard, IconCopy, IconEdit, IconLink, IconListSearch, IconLock, IconPlus, IconRefresh, IconRoute2, IconTrash } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setGraphDrag } from "../graph/dnd";
@@ -8,15 +8,16 @@ import { classId, idForUri, propId } from "../graph/model";
 import { copyClassProperties, readClip } from "../clipboard";
 import { GOP, cpKey, cpName, effectiveValues, inheritanceParent, inheritedKeys, linkedGop, resolveProperty } from "../model";
 import { attempt, notifyError, notifyOk } from "../notify";
+import { openProcess } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { openUi } from "../state/ui";
-import type { ClassProperty } from "../types";
+import type { ClassProperty, ProcessEntry } from "../types";
 import { divider, useContextMenu, type MenuItem } from "./ContextMenu";
 import { askConfirm } from "./dialogs";
 import { useListSelection } from "./useListSelection";
 import { useColumnWidths } from "./useColumnWidths";
 
-type SortKey = "name" | "code" | "pset" | "type" | "unit" | "values" | "required";
+type SortKey = "name" | "code" | "pset" | "type" | "unit" | "values" | "processes" | "required";
 
 export function ClassPropertyTable({ classCode, pset, title }: { classCode: string | null; pset: string | null; title?: string }) {
   const { t } = useTranslation();
@@ -30,6 +31,25 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
   const cls = classCode ? idx.classes.get(classCode) : undefined;
   const d = doc?.dictionary;
 
+  const allProcesses = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
+  const processesByCp = useMemo(() => {
+    const map = new Map<string, ProcessEntry[]>();
+    if (!cls) return map;
+    const prefix = `${cls.Code}/`;
+    for (const pr of allProcesses) {
+      for (const rel of pr.relations ?? []) {
+        const ref = rel.RelatedProcessUri ?? "";
+        if (!ref.startsWith(prefix)) continue;
+        const cpCode = ref.slice(prefix.length);
+        const list = map.get(cpCode) ?? [];
+        if (!list.some((x) => x.guid === pr.guid)) list.push(pr);
+        map.set(cpCode, list);
+      }
+    }
+    return map;
+  }, [cls, allProcesses]);
+  const showProcesses = allProcesses.length > 0;
+
   const rows = useMemo(() => {
     if (!cls || !d) return [];
     const fromParent = inheritedKeys(idx, doc!, cls);
@@ -37,12 +57,14 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
     const mapped = list.map((cp) => {
       const prop = resolveProperty(idx, d, cp);
       const { values, inherited } = effectiveValues(idx, d, cp);
+      const processes = processesByCp.get(cp.Code) ?? [];
       return {
         cp,
         name: cpName(idx, d, cp),
         type: prop?.DataType ?? "",
         unit: cp.Unit ?? "",
         values: values.map((v) => v.Value).join("; "),
+        processes,
         inherited: inherited && values.length > 0,
         linked: !!(cp.PropertySet && cls.ClassType !== GOP && linkedGop(idx, d, cls, cp.PropertySet)),
         fromParent: fromParent.has(cpKey(d, cp)),
@@ -50,11 +72,20 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
     });
     if (sort) {
       const key = (r: (typeof mapped)[number]) =>
-        ({ name: r.name, code: r.cp.Code, pset: r.cp.PropertySet ?? "", type: r.type, unit: r.unit, values: r.values, required: r.cp.IsRequired ? "1" : "0" })[sort.key];
+        ({
+          name: r.name,
+          code: r.cp.Code,
+          pset: r.cp.PropertySet ?? "",
+          type: r.type,
+          unit: r.unit,
+          values: r.values,
+          processes: r.processes.map((p) => p.name).join(", "),
+          required: r.cp.IsRequired ? "1" : "0",
+        })[sort.key];
       mapped.sort((a, b) => key(a).localeCompare(key(b)) * sort.dir);
     }
     return mapped;
-  }, [cls, d, doc, idx, pset, sort]);
+  }, [cls, d, doc, idx, pset, sort, processesByCp]);
 
   const keys = rows.map((r) => r.cp.Code);
   const sel = useListSelection(keys);
@@ -163,6 +194,7 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
                 {header("type", t("Datatype"), 80)}
                 {header("unit", t("Unit"), 60)}
                 {header("values", t("Values"))}
+                {showProcesses && header("processes", t("Processes"), "16%")}
                 {header("required", t("Required"), 64)}
               </tr>
             </thead>
@@ -195,6 +227,30 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
                   <td title={r.type}>{r.type}</td>
                   <td title={r.unit}>{r.unit}</td>
                   <td title={r.values} style={r.inherited ? { opacity: 0.55, fontStyle: "italic" } : undefined}>{r.values}</td>
+                  {showProcesses && (
+                    <td title={r.processes.map((p) => p.name).join(", ")}>
+                      {r.processes.length > 0 && (
+                        <Group gap={4} wrap="nowrap" style={{ overflow: "hidden" }}>
+                          {r.processes.map((pr) => (
+                            <Anchor
+                              key={pr.guid}
+                              size="xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openProcess(pr.guid);
+                              }}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              style={{ display: "inline-flex", alignItems: "center", gap: 3, whiteSpace: "nowrap" }}
+                            >
+                              <Badge size="xs" variant="light" color="teal" leftSection={<IconRoute2 size={10} />} style={{ cursor: "pointer" }}>
+                                {pr.name}
+                              </Badge>
+                            </Anchor>
+                          ))}
+                        </Group>
+                      )}
+                    </td>
+                  )}
                   <td>{r.cp.IsRequired ? <IconCheck size={14} /> : null}</td>
                 </tr>
               ))}

@@ -838,5 +838,11 @@
  "Edit Process: {{name}}": "Prozess bearbeiten: {{name}}",
  "Processes describe workflows and can be linked to use cases and other processes. Select a process on the left to edit it.": "Prozesse beschreiben Abläufe und lassen sich mit Anwendungsfällen und anderen Prozessen verknüpfen. Links einen Prozess auswählen, um ihn zu bearbeiten.",
  "This process does not exist (anymore).": "Dieser Prozess existiert nicht (mehr).",
- "Delete process '{{name}}'?": "Prozess „{{name}}“ löschen?"
+ "Delete process '{{name}}'?": "Prozess „{{name}}“ löschen?",
+ "Demand": "Bedarf",
+ "Group of properties or class property: name or code…": "Merkmalssatz oder Klassenmerkmal: Name oder Code…",
+ "Target use case, process, group of properties or class property…": "Ziel: Anwendungsfall, Prozess, Merkmalssatz oder Klassenmerkmal…",
+ "Link groups of properties and class properties required by this process. They also appear under Relations.": "Merkmalssätze und Klassenmerkmale verknüpfen, die für diesen Prozess benötigt werden. Sie erscheinen auch unter Beziehungen.",
+ "Link this process to use cases, other processes, groups of properties, class properties or external references.": "Diesen Prozess mit Anwendungsfällen, anderen Prozessen, Merkmalssätzen, Klassenmerkmalen oder externen Referenzen verknüpfen.",
+ "Target groups of properties or class properties": "Ziel-Merkmalssätze oder -Klassenmerkmale"
 }

@@ -1,16 +1,30 @@
 import { Button, Grid, Group, Tabs, TextInput, Textarea } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RelationsEditor } from "../components/fields";
+import { GOP } from "../model";
 import { attempt } from "../notify";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
-import type { ProcessEntry, ProcessRelation } from "../types";
+import type { Dictionary, ProcessEntry, ProcessRelation } from "../types";
 import { PURPOSE_FIELDS, type PurposeFormState } from "./PurposeForm";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
-export type ProcessSection = "general" | "relations";
+export type ProcessSection = "general" | "demand" | "relations";
+
+/** True if a process relation points to a Group of Properties or a ClassProperty (shown on "Bedarf"). */
+export function isDemandRelation(r: ProcessRelation, d?: Dictionary): boolean {
+  if (r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property") return true;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process") return false;
+  if (!d) return false;
+  const ref = r.RelatedProcessUri ?? "";
+  for (const cls of d.Classes ?? []) {
+    if (cls.ClassType === GOP && cls.Code === ref) return true;
+    if (cls.ClassType !== GOP && (cls.ClassProperties ?? []).some((cp) => `${cls.Code}/${cp.Code}` === ref)) return true;
+  }
+  return false;
+}
 
 export interface ProcessFormProps {
   guid?: string;
@@ -64,6 +78,15 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
     lastGuid.current = guid;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guid, remoteKey]);
+
+  const demandRelations = useMemo(
+    () => relations.filter((r) => isDemandRelation(r, doc?.dictionary)),
+    [relations, doc?.dictionary],
+  );
+  const otherRelations = useMemo(
+    () => relations.filter((r) => !isDemandRelation(r, doc?.dictionary)),
+    [relations, doc?.dictionary],
+  );
 
   if (!doc) return null;
 
@@ -215,6 +238,14 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
         </Grid.Col>
       </Grid>
     ),
+    demand: (
+      <RelationsEditor
+        kind="process-demand"
+        relations={demandRelations}
+        onChange={(nextDemand) => setRelations([...otherRelations, ...(nextDemand as ProcessRelation[])])}
+        selfCode={guid}
+      />
+    ),
     relations: (
       <RelationsEditor
         kind="process"
@@ -233,6 +264,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
         <Tabs defaultValue="general" keepMounted={false}>
           <Tabs.List mb="sm">
             <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
+            <Tabs.Tab value="demand">{t("Demand")} ({demandRelations.length})</Tabs.Tab>
             <Tabs.Tab value="relations">{t("Relations")} ({relations.length})</Tabs.Tab>
           </Tabs.List>
           {(Object.keys(parts) as ProcessSection[]).map((k) => (

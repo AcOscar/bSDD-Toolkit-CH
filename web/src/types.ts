@@ -31,11 +31,13 @@ export interface PurposeRelation {
   OwnedUri?: string;
 }
 
+export type ProcessTargetKind = "purpose" | "process" | "gop" | "class_property";
+
 export interface ProcessRelation {
   RelationType: string;
   RelatedProcessUri: string;
   RelatedProcessName?: string;
-  RelatedTargetKind?: "purpose" | "process";
+  RelatedTargetKind?: ProcessTargetKind;
   OwnedUri?: string;
 }
 

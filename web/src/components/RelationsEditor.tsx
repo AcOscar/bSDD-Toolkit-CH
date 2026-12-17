@@ -5,16 +5,16 @@ import { IconAlertTriangle, IconClipboardList, IconCopy, IconDots, IconExternalL
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EDGE_STYLE, type EdgeKind } from "../graph/model";
-import { CLASS_RELATION_TYPES, PROPERTY_RELATION_TYPES, PURPOSE_RELATION_TYPES, internalCode, isUri } from "../model";
+import { CLASS_RELATION_TYPES, GOP, PROPERTY_RELATION_TYPES, PURPOSE_RELATION_TYPES, cpName, internalCode, isUri } from "../model";
 import { notifyOk } from "../notify";
 import { openClass, openProcess, openProperty, openPurpose } from "../state/nav";
 import { useProject } from "../state/project";
 import { storageGet, storageSet, useSettings } from "../state/settings";
-import type { ClassRelation, ProcessRelation, PropertyRelation, PurposeRelation } from "../types";
+import type { ClassRelation, ProcessRelation, ProcessTargetKind, PropertyRelation, PurposeRelation } from "../types";
 import { Toggle } from "./Toggle";
-import { editClassPopup, editPropertyPopup, useClicks } from "./popupEdit";
+import { editClassPopup, editClassPropertyPopup, editPropertyPopup, useClicks } from "./popupEdit";
 
-type RelationKind = "class" | "property" | "purpose" | "process";
+type RelationKind = "class" | "property" | "purpose" | "process" | "process-demand";
 type AnyRelation = ClassRelation | PropertyRelation | PurposeRelation | ProcessRelation;
 type Status = "internal" | "external" | "unknown";
 
@@ -24,7 +24,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const doc = useProject((s) => s.doc);
   const idx = useProject((s) => s.idx);
   const allowUnknown = useSettings((s) => s.allowUnknownUri);
-  const [type, setType] = useState<string>("IsSimilarTo");
+  const [type, setType] = useState<string>(kind === "process-demand" ? "HasReference" : "IsSimilarTo");
   const [target, setTarget] = useState("");
   const [fraction, setFraction] = useState<number | null>(null);
   const [owned, setOwned] = useState("");
@@ -39,7 +39,25 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const processes = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
   const purposesByGuid = useMemo(() => new Map(purposes.map((p) => [p.guid, p])), [purposes]);
   const processesByGuid = useMemo(() => new Map(processes.map((p) => [p.guid, p])), [processes]);
-  const isCross = kind === "purpose" || kind === "process";
+  const isDemand = kind === "process-demand";
+  const isProcess = kind === "process" || isDemand;
+  const isCross = kind === "purpose" || isProcess;
+  const gops = useMemo(() => (isProcess && d ? (d.Classes ?? []).filter((c) => c.ClassType === GOP) : []), [isProcess, d]);
+  const gopsByCode = useMemo(() => new Map(gops.map((g) => [g.Code, g])), [gops]);
+  const classProps = useMemo(() => {
+    if (!isProcess || !d) return [] as { key: string; classCode: string; cpCode: string; display: string }[];
+    const list: { key: string; classCode: string; cpCode: string; display: string }[] = [];
+    for (const cls of d.Classes ?? []) {
+      if (cls.ClassType === GOP) continue;
+      for (const cp of cls.ClassProperties ?? []) {
+        const pName = cpName(idx, d, cp);
+        const display = cp.PropertySet ? `${cls.Name} › ${cp.PropertySet} › ${pName}` : `${cls.Name} › ${pName}`;
+        list.push({ key: `${cls.Code}/${cp.Code}`, classCode: cls.Code, cpCode: cp.Code, display });
+      }
+    }
+    return list;
+  }, [isProcess, d, idx]);
+  const classPropsByKey = useMemo(() => new Map(classProps.map((x) => [x.key, x])), [classProps]);
   const useOwnUri = !!d?.UseOwnUri && !isCross;
   const types = kind === "class" ? CLASS_RELATION_TYPES : kind === "property" ? PROPERTY_RELATION_TYPES : PURPOSE_RELATION_TYPES;
   const uriKey = kind === "class" ? "RelatedClassUri" : kind === "property" ? "RelatedPropertyUri" : kind === "purpose" ? "RelatedPurposeUri" : "RelatedProcessUri";
@@ -54,29 +72,50 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         .map((c) => ({ value: c.Code, label: `${c.Name} (${c.Code})` }));
     }
     if (isCross) {
+      const gopOpts = isProcess
+        ? gops.map((g) => ({ value: g.Code, label: `${t("Group of properties")}: ${g.Name} (${g.Code})` }))
+        : [];
+      const cpOpts = isProcess
+        ? classProps.map((cp) => ({ value: cp.key, label: `${t("ClassProperty")}: ${cp.display} (${cp.key})` }))
+        : [];
+      if (isDemand) return [...gopOpts, ...cpOpts];
       const purposeOpts = purposes
         .filter((p) => p.guid !== selfCode)
         .map((p) => ({ value: p.guid, label: `${t("Use Case")}: ${p.name} (${p.guid.slice(0, 8)})` }));
       const processOpts = processes
         .filter((p) => p.guid !== selfCode)
         .map((p) => ({ value: p.guid, label: `${t("Process")}: ${p.name} (${p.guid.slice(0, 8)})` }));
-      return kind === "process" ? [...purposeOpts, ...processOpts] : [...purposeOpts, ...processOpts];
+      return [...purposeOpts, ...processOpts, ...gopOpts, ...cpOpts];
     }
     return (d.Properties ?? []).filter((p) => p.Code !== selfCode).map((p) => ({ value: p.Code, label: `${p.Name} (${p.Code})` }));
-  }, [d, kind, isCross, type, selfCode, purposes, processes, t]);
+  }, [d, kind, isCross, isProcess, isDemand, type, selfCode, purposes, processes, gops, classProps, t]);
 
   /** Resolve a code/GUID or URI: internal item, external URI or unknown. */
-  const resolve = (ref: string): { status: Status; code?: string; targetKind?: "purpose" | "process" } => {
+  const resolve = (ref: string): { status: Status; code?: string; targetKind?: ProcessTargetKind } => {
     if (!ref || !d) return { status: "unknown" };
     if (isCross) {
-      if (purposesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "purpose" };
-      if (processesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "process" };
+      if (isProcess) {
+        if (gopsByCode.has(ref)) return { status: "internal", code: ref, targetKind: "gop" };
+        if (classPropsByKey.has(ref)) return { status: "internal", code: ref, targetKind: "class_property" };
+      }
+      if (!isDemand) {
+        if (purposesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "purpose" };
+        if (processesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "process" };
+      }
       const low = ref.toLowerCase();
-      const byPurposeName = purposes.find((p) => p.name.toLowerCase() === low);
-      if (byPurposeName) return { status: "internal", code: byPurposeName.guid, targetKind: "purpose" };
-      const byProcessName = processes.find((p) => p.name.toLowerCase() === low);
-      if (byProcessName) return { status: "internal", code: byProcessName.guid, targetKind: "process" };
-      if (isUri(ref)) return { status: "external" };
+      if (isProcess) {
+        const byGopName = gops.find((g) => g.Name.toLowerCase() === low);
+        if (byGopName) return { status: "internal", code: byGopName.Code, targetKind: "gop" };
+        const byCpDisplay = classProps.find((cp) => cp.display.toLowerCase() === low);
+        if (byCpDisplay) return { status: "internal", code: byCpDisplay.key, targetKind: "class_property" };
+      }
+      if (!isDemand) {
+        const byPurposeName = purposes.find((p) => p.name.toLowerCase() === low);
+        if (byPurposeName) return { status: "internal", code: byPurposeName.guid, targetKind: "purpose" };
+        const byProcessName = processes.find((p) => p.name.toLowerCase() === low);
+        if (byProcessName) return { status: "internal", code: byProcessName.guid, targetKind: "process" };
+        if (isUri(ref)) return { status: "external" };
+      }
       return { status: "unknown" };
     }
     const has = (c: string) => (kind === "class" ? idx.classes.has(c) : idx.properties.has(c));
@@ -88,10 +127,12 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     }
     return { status: "unknown" };
   };
-  const nameOf = (r: any, code?: string, targetKind?: "purpose" | "process") => {
+  const nameOf = (r: any, code?: string, targetKind?: ProcessTargetKind) => {
     if (code) {
       if (kind === "class") return idx.classes.get(code)?.Name ?? code;
       if (isCross) {
+        if (targetKind === "gop" || gopsByCode.has(code)) return gopsByCode.get(code)?.Name ?? code;
+        if (targetKind === "class_property" || classPropsByKey.has(code)) return classPropsByKey.get(code)?.display ?? code;
         if (targetKind === "process" || processesByGuid.has(code)) return processesByGuid.get(code)?.name ?? code;
         return purposesByGuid.get(code)?.name ?? code;
       }
@@ -114,7 +155,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         return { r, ref, ...resolve(ref) };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [relations, idx, d, allowUnknown, purposes, processes],
+    [relations, idx, d, allowUnknown, purposes, processes, gops, classProps],
   );
   const problems = useMemo(() => {
     const seen = new Map<string, number>();
@@ -137,7 +178,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, filter]);
 
-  const make = (relType: string, ref: string, extra?: { fraction?: number | null; owned?: string; targetKind?: "purpose" | "process" }) => {
+  const make = (relType: string, ref: string, extra?: { fraction?: number | null; owned?: string; targetKind?: ProcessTargetKind }) => {
     const rel: any = { RelationType: relType, [uriKey]: ref };
     if (kind === "class" && relType === "HasMaterial" && extra?.fraction != null) rel.Fraction = extra.fraction;
     if (isCross && extra?.targetKind) rel.RelatedTargetKind = extra.targetKind;
@@ -219,17 +260,19 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     <div className="av-editor">
       {/* add bar */}
       <div className="rel-addbar">
-        <Select
-          data={typeData}
-          value={type}
-          onChange={(v) => setType(v ?? type)}
-          allowDeselect={false}
-          w={170}
-          renderOption={renderType}
-          leftSection={<span className="rel-dot" style={{ background: color(type) }} />}
-          aria-label={t("Relation")}
-          comboboxProps={{ zIndex: 400 }}
-        />
+        {!isDemand && (
+          <Select
+            data={typeData}
+            value={type}
+            onChange={(v) => setType(v ?? type)}
+            allowDeselect={false}
+            w={170}
+            renderOption={renderType}
+            leftSection={<span className="rel-dot" style={{ background: color(type) }} />}
+            aria-label={t("Relation")}
+            comboboxProps={{ zIndex: 400 }}
+          />
+        )}
         <Autocomplete
           data={options}
           value={target}
@@ -237,12 +280,16 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
           placeholder={
             kind === "class"
               ? t("Target class: name, code or URI…")
-              : isCross
-                ? t("Target use case or process: name, GUID or URI…")
-                : t("Target property: name, code or URI…")
+              : isDemand
+                ? t("Group of properties or class property: name or code…")
+                : isProcess
+                  ? t("Target use case, process, group of properties or class property…")
+                  : kind === "purpose"
+                    ? t("Target use case or process: name, GUID or URI…")
+                    : t("Target property: name, code or URI…")
           }
           style={{ flex: "1 1 240px" }}
-          limit={50}
+          limit={80}
           error={target && !targetValid ? true : undefined}
           leftSection={target && targetStatus === "external" ? <IconWorld size={14} /> : undefined}
           onKeyDown={(e) => {
@@ -264,7 +311,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         <Menu position="bottom-end" shadow="md">
           <Menu.Target><ActionIcon variant="default" size="lg" aria-label={t("More")}><IconDots size={16} /></ActionIcon></Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item leftSection={<IconSortAZ size={14} />} onClick={() => sortBy((x) => `${x.r.RelationType}|${nameOf(x.r, x.code)}`)} disabled={rows.length < 2}>{t("Sort by relation type")}</Menu.Item>
+            {!isDemand && <Menu.Item leftSection={<IconSortAZ size={14} />} onClick={() => sortBy((x) => `${x.r.RelationType}|${nameOf(x.r, x.code)}`)} disabled={rows.length < 2}>{t("Sort by relation type")}</Menu.Item>}
             <Menu.Item leftSection={<IconSortAZ size={14} />} onClick={() => sortBy((x) => String(nameOf(x.r, x.code)))} disabled={rows.length < 2}>{t("Sort by target")}</Menu.Item>
             <Menu.Divider />
             <Menu.Item leftSection={<IconCopy size={14} />} onClick={copyAll} disabled={!rows.length}>{t("Copy as table")}</Menu.Item>
@@ -297,7 +344,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
             <Table.Tr>
               <Table.Th w={28} />
               <Table.Th w={50}><Toggle size="xs" checked={allSelected} indeterminate={!allSelected && selected.size > 0} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((x) => x.i)))} aria-label={t("Select all")} /></Table.Th>
-              <Table.Th style={{ width: 170 }}>{t("Relation")}</Table.Th>
+              {!isDemand && <Table.Th style={{ width: 170 }}>{t("Relation")}</Table.Th>}
               <Table.Th>{t("Target")}</Table.Th>
               <Table.Th>{t("URI / Code")}</Table.Th>
               {kind === "class" && <Table.Th style={{ width: 90 }}>{t("Fraction")}</Table.Th>}
@@ -341,32 +388,59 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
                     </span>
                   </Table.Td>
                   <Table.Td><Toggle size="xs" checked={selected.has(i)} onChange={() => toggle(i)} aria-label={t("Select")} /></Table.Td>
-                  <Table.Td>
-                    <Select
-                      className="rel-type"
-                      variant="unstyled"
-                      size="xs"
-                      data={typeData}
-                      value={r.RelationType}
-                      onChange={(v) => v && update(i, { RelationType: v })}
-                      allowDeselect={false}
-                      renderOption={renderType}
-                      leftSection={<span className="rel-dot" style={{ background: color(r.RelationType) }} />}
-                      comboboxProps={{ zIndex: 400 }}
-                    />
-                  </Table.Td>
+                  {!isDemand && (
+                    <Table.Td>
+                      <Select
+                        className="rel-type"
+                        variant="unstyled"
+                        size="xs"
+                        data={typeData}
+                        value={r.RelationType}
+                        onChange={(v) => v && update(i, { RelationType: v })}
+                        allowDeselect={false}
+                        renderOption={renderType}
+                        leftSection={<span className="rel-dot" style={{ background: color(r.RelationType) }} />}
+                        comboboxProps={{ zIndex: 400 }}
+                      />
+                    </Table.Td>
+                  )}
                   <Table.Td>
                     <Group gap={6} wrap="nowrap" px={8} style={{ minWidth: 0 }}>
                       {status === "internal" && code ? (
                         isCross ? (
-                          <>
-                            <Badge size="xs" variant="light" color={targetKind === "process" ? "teal" : "blue"} style={{ flex: "none" }}>
-                              {targetKind === "process" ? t("Process") : t("Use Case")}
-                            </Badge>
-                            <Anchor size="sm" truncate onClick={() => (targetKind === "process" ? openProcess(code) : openPurpose(code))}>
-                              {nameOf(r, code, targetKind)}
-                            </Anchor>
-                          </>
+                          (() => {
+                            const badgeColor =
+                              targetKind === "process" ? "teal" : targetKind === "gop" ? "violet" : targetKind === "class_property" ? "orange" : "blue";
+                            const badgeLabel =
+                              targetKind === "process"
+                                ? t("Process")
+                                : targetKind === "gop"
+                                  ? t("Group of properties")
+                                  : targetKind === "class_property"
+                                    ? t("ClassProperty")
+                                    : t("Use Case");
+                            const cpInfo = targetKind === "class_property" ? classPropsByKey.get(code) : undefined;
+                            return (
+                              <>
+                                <Badge size="xs" variant="light" color={badgeColor} style={{ flex: "none" }}>
+                                  {badgeLabel}
+                                </Badge>
+                                {targetKind === "gop" ? (
+                                  <Anchor size="sm" truncate {...clicks(() => openClass(code), () => editClassPopup(code))}>
+                                    {nameOf(r, code, targetKind)}
+                                  </Anchor>
+                                ) : targetKind === "class_property" && cpInfo ? (
+                                  <Anchor size="sm" truncate {...clicks(() => openClass(cpInfo.classCode), () => editClassPropertyPopup(cpInfo.classCode, cpInfo.cpCode))}>
+                                    {nameOf(r, code, targetKind)}
+                                  </Anchor>
+                                ) : (
+                                  <Anchor size="sm" truncate onClick={() => (targetKind === "process" ? openProcess(code) : openPurpose(code))}>
+                                    {nameOf(r, code, targetKind)}
+                                  </Anchor>
+                                )}
+                              </>
+                            );
+                          })()
                         ) : (
                           <Anchor size="sm" truncate {...clicks(() => (kind === "class" ? openClass(code) : openProperty(code)), () => (kind === "class" ? editClassPopup(code) : editPropertyPopup(code)))}>{nameOf(r, code)}</Anchor>
                         )
@@ -427,11 +501,13 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
             <Text size="xs" c="dimmed">
               {kind === "class"
                 ? t("Link this class to other classes of this or another bSDD dictionary.")
-                : kind === "process"
-                  ? t("Link this process to use cases, other processes or external references.")
-                  : kind === "purpose"
-                    ? t("Link this use case to other use cases, processes or external references.")
-                    : t("Link this property to other properties of this or another bSDD dictionary.")}
+                : isDemand
+                  ? t("Link groups of properties and class properties required by this process. They also appear under Relations.")
+                  : kind === "process"
+                    ? t("Link this process to use cases, other processes, groups of properties, class properties or external references.")
+                    : kind === "purpose"
+                      ? t("Link this use case to other use cases, processes or external references.")
+                      : t("Link this property to other properties of this or another bSDD dictionary.")}
             </Text>
           </Stack>
         )}
@@ -465,9 +541,19 @@ function PasteDialog(props: {
   return (
     <Modal opened={props.opened} onClose={props.onClose} title={t("Add several relations")} size="lg" zIndex={400}>
       <Stack gap="xs">
-        <Select label={t("Relation")} data={props.types} value={type} onChange={(v) => setType(v ?? type)} allowDeselect={false} renderOption={props.renderType} comboboxProps={{ zIndex: 500 }} />
+        {props.kind !== "process-demand" && (
+          <Select label={t("Relation")} data={props.types} value={type} onChange={(v) => setType(v ?? type)} allowDeselect={false} renderOption={props.renderType} comboboxProps={{ zIndex: 500 }} />
+        )}
         <Textarea
-          label={props.kind === "class" ? t("Target classes") : props.kind === "process" ? t("Target use cases or processes") : props.kind === "purpose" ? t("Target use cases or processes") : t("Target properties")}
+          label={
+            props.kind === "class"
+              ? t("Target classes")
+              : props.kind === "process-demand"
+                ? t("Target groups of properties or class properties")
+                : props.kind === "process" || props.kind === "purpose"
+                  ? t("Target use cases or processes")
+                  : t("Target properties")
+          }
           description={t("One code or bSDD URI per line. Unknown, duplicate and self references are skipped.")}
           autosize
           minRows={6}

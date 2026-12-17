@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { divider, useContextMenu } from "../../components/ContextMenu";
 import { askConfirm, askText } from "../../components/dialogs";
-import { ProcessForm, type ProcessSection } from "../../forms/ProcessForm";
+import { ProcessForm, isDemandRelation, type ProcessSection } from "../../forms/ProcessForm";
 import { Split } from "../../layout/Split";
 import { attempt, notifyOk } from "../../notify";
 import { go } from "../../state/nav";
@@ -195,8 +195,10 @@ function ProcessDetail({ guid }: { guid: string }) {
 
   const formSections: [ProcessSection, string][] = [
     ["general", t("General")],
+    ["demand", t("Demand")],
     ["relations", t("Relations")],
   ];
+  const demandCount = (process.relations ?? []).filter((r) => isDemandRelation(r, doc?.dictionary)).length;
 
   return (
     <div className="detail">
@@ -206,6 +208,7 @@ function ProcessDetail({ guid }: { guid: string }) {
           <div style={{ minWidth: 0 }}>
             <Group gap={8}>
               <Title order={3} style={{ wordBreak: "break-word" }}>{process.name}</Title>
+              <Badge variant="light">{t("Demand")}: {demandCount}</Badge>
               <Badge variant="outline" color="gray">{t("{{n}} relations", { n: (process.relations ?? []).length })}</Badge>
               {process.waveware_modules && <Badge variant="light" color="teal">{process.waveware_modules}</Badge>}
             </Group>
@@ -228,6 +231,7 @@ function ProcessDetail({ guid }: { guid: string }) {
           {formSections.map(([k, label]) => (
             <Tabs.Tab key={k} value={k}>
               {label}
+              {k === "demand" && <Badge size="xs" variant="light" color="gray" ml={4}>{demandCount}</Badge>}
               {k === "relations" && <Badge size="xs" variant="light" color="gray" ml={4}>{(process.relations ?? []).length}</Badge>}
             </Tabs.Tab>
           ))}
