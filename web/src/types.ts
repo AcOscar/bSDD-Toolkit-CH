@@ -27,11 +27,11 @@ export interface PurposeRelation {
   RelationType: string;
   RelatedPurposeUri: string;
   RelatedPurposeName?: string;
-  RelatedTargetKind?: "purpose" | "process";
+  RelatedTargetKind?: "purpose" | "process" | "document";
   OwnedUri?: string;
 }
 
-export type ProcessTargetKind = "purpose" | "process" | "gop" | "class_property";
+export type ProcessTargetKind = "purpose" | "process" | "gop" | "class_property" | "document";
 
 export interface ProcessRelation {
   RelationType: string;
@@ -140,6 +140,18 @@ export interface ProcessEntry {
   relations?: ProcessRelation[];
 }
 
+export interface DocumentEntry {
+  guid: string;
+  dtc: string;
+  dokumentart: string;
+  ergaenzung?: string | null;
+  format?: string | null;
+  qualitaet?: string | null;
+  dokumentation?: string | null;
+  sia_phasen?: string | null;
+  fachbereiche?: string | null;
+}
+
 export interface LoinActor {
   guid?: string;
   role?: string | null;
@@ -171,6 +183,7 @@ export interface Extras {
   temporary_psets: Record<string, string[]>;
   loin: LoinState;
   processes?: ProcessEntry[];
+  documents?: DocumentEntry[];
   export_settings: Record<string, any>;
   /** every child class has all class properties of its parent */
   strict_inheritance?: boolean;

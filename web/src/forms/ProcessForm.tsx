@@ -1,24 +1,25 @@
 import { Anchor, Badge, Button, Grid, Group, Input, Paper, Tabs, Text, TextInput, Textarea } from "@mantine/core";
-import { IconTargetArrow } from "@tabler/icons-react";
+import { IconFileText, IconTargetArrow } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RelationsEditor } from "../components/fields";
 import { GOP } from "../model";
 import { attempt } from "../notify";
-import { openPurpose } from "../state/nav";
+import { openDocument, openPurpose } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
-import type { Dictionary, ProcessEntry, ProcessRelation } from "../types";
+import type { Dictionary, DocumentEntry, ProcessEntry, ProcessRelation } from "../types";
+import { documentFullLabel } from "./DocumentForm";
 import { PURPOSE_FIELDS, type PurposeFormState } from "./PurposeForm";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
-export type ProcessSection = "general" | "demand" | "relations";
+export type ProcessSection = "general" | "demand" | "documents" | "relations";
 
 /** True if a process relation points to a Group of Properties or a ClassProperty (shown on "Bedarf"). */
 export function isDemandRelation(r: ProcessRelation, d?: Dictionary): boolean {
   if (r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property") return true;
-  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process") return false;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "document") return false;
   if (!d) return false;
   const ref = r.RelatedProcessUri ?? "";
   for (const cls of d.Classes ?? []) {
@@ -26,6 +27,13 @@ export function isDemandRelation(r: ProcessRelation, d?: Dictionary): boolean {
     if (cls.ClassType !== GOP && (cls.ClassProperties ?? []).some((cp) => `${cls.Code}/${cp.Code}` === ref)) return true;
   }
   return false;
+}
+
+/** True if a process relation points to a Document (shown on the "Documents" tab). */
+export function isProcessDocumentRelation(r: ProcessRelation, documents: DocumentEntry[]): boolean {
+  if (r.RelatedTargetKind === "document") return true;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property") return false;
+  return documents.some((d) => d.guid === r.RelatedProcessUri);
 }
 
 export interface ProcessFormProps {
@@ -81,13 +89,22 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guid, remoteKey]);
 
+  const allDocuments = useMemo(() => doc?.extras.documents ?? [], [doc?.extras.documents]);
   const demandRelations = useMemo(
     () => relations.filter((r) => isDemandRelation(r, doc?.dictionary)),
     [relations, doc?.dictionary],
   );
-  const otherRelations = useMemo(
+  const nonDemandRelations = useMemo(
     () => relations.filter((r) => !isDemandRelation(r, doc?.dictionary)),
     [relations, doc?.dictionary],
+  );
+  const documentRelations = useMemo(
+    () => relations.filter((r) => isProcessDocumentRelation(r, allDocuments)),
+    [relations, allDocuments],
+  );
+  const nonDocumentRelations = useMemo(
+    () => relations.filter((r) => !isProcessDocumentRelation(r, allDocuments)),
+    [relations, allDocuments],
   );
 
   const allPurposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
@@ -105,6 +122,10 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
     }
     return allPurposes.filter((uc) => ids.has(uc.guid));
   }, [relations, allPurposes, guid]);
+  const linkedDocuments = useMemo(() => {
+    const ids = new Set(documentRelations.map((r) => r.RelatedProcessUri));
+    return allDocuments.filter((d) => ids.has(d.guid));
+  }, [documentRelations, allDocuments]);
 
   if (!doc) return null;
 
@@ -254,7 +275,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
             maxRows={6}
           />
         </Grid.Col>
-        <Grid.Col span={12}>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
           <Input.Wrapper label={t("Use Cases")}>
             <Paper withBorder px="sm" py={8} radius="md" mt={4}>
               {linkedPurposes.length > 0 ? (
@@ -280,13 +301,47 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
             </Paper>
           </Input.Wrapper>
         </Grid.Col>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
+          <Input.Wrapper label={t("Documents")}>
+            <Paper withBorder px="sm" py={8} radius="md" mt={4}>
+              {linkedDocuments.length > 0 ? (
+                <Group gap={6} wrap="wrap">
+                  {linkedDocuments.map((d) => (
+                    <Anchor
+                      key={d.guid}
+                      size="xs"
+                      onClick={() => {
+                        if (!inline) onCancel?.();
+                        openDocument(d.guid);
+                      }}
+                    >
+                      <Badge size="sm" variant="light" color="grape" leftSection={<IconFileText size={12} />} style={{ cursor: "pointer" }}>
+                        {documentFullLabel(d)}
+                      </Badge>
+                    </Anchor>
+                  ))}
+                </Group>
+              ) : (
+                <Text size="sm" c="dimmed">{t("No linked documents")}</Text>
+              )}
+            </Paper>
+          </Input.Wrapper>
+        </Grid.Col>
       </Grid>
     ),
     demand: (
       <RelationsEditor
         kind="process-demand"
         relations={demandRelations}
-        onChange={(nextDemand) => setRelations([...otherRelations, ...(nextDemand as ProcessRelation[])])}
+        onChange={(nextDemand) => setRelations([...nonDemandRelations, ...(nextDemand as ProcessRelation[])])}
+        selfCode={guid}
+      />
+    ),
+    documents: (
+      <RelationsEditor
+        kind="process-documents"
+        relations={documentRelations}
+        onChange={(nextDocs) => setRelations([...nonDocumentRelations, ...(nextDocs as ProcessRelation[])])}
         selfCode={guid}
       />
     ),
@@ -309,6 +364,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
           <Tabs.List mb="sm">
             <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
             <Tabs.Tab value="demand">{t("Demand")} ({demandRelations.length})</Tabs.Tab>
+            <Tabs.Tab value="documents">{t("Documents")} ({documentRelations.length})</Tabs.Tab>
             <Tabs.Tab value="relations">{t("Relations")} ({relations.length})</Tabs.Tab>
           </Tabs.List>
           {(Object.keys(parts) as ProcessSection[]).map((k) => (

@@ -20,6 +20,7 @@ import { OverviewPage } from "./pages/project/OverviewPage";
 import { PropertiesPage } from "./pages/project/PropertiesPage";
 import { PurposesPage } from "./pages/project/PurposesPage";
 import { ProcessesPage } from "./pages/project/ProcessesPage";
+import { DocumentsPage } from "./pages/project/DocumentsPage";
 import { useSettings } from "./state/settings";
 
 // large, rarely first-visited parts load on demand (keeps the initial download small)
@@ -84,6 +85,7 @@ const router = createBrowserRouter(
           <Route path="properties/:code?" element={<PropertiesPage />} />
           <Route path="purposes/:guid?" element={<PurposesPage />} />
           <Route path="processes/:guid?" element={<ProcessesPage />} />
+          <Route path="documents/:guid?" element={<DocumentsPage />} />
           <Route path="loin" element={<Lazy><LoinPage /></Lazy>} />
           <Route path="graph" element={<Lazy><GraphRoute /></Lazy>} />
           <Route path="export" element={<Lazy><ExportPage /></Lazy>} />

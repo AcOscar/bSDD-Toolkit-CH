@@ -29,6 +29,8 @@ class Extras(BaseModel):
     loin: dict[str, Any] = Field(default_factory=dict)
     #: Standalone processes (not part of LOIN)
     processes: list[dict[str, Any]] = Field(default_factory=list)
+    #: Project documents (linked to Use Cases and Processes)
+    documents: list[dict[str, Any]] = Field(default_factory=list)
     #: remembered settings of export dialogs, keyed by exporter name
     export_settings: dict[str, Any] = Field(default_factory=dict)
     #: every child class has all class properties of its parent (see ops.inheritance)
@@ -100,4 +102,5 @@ from . import dictionary as _dictionary  # noqa: E402,F401
 from . import properties as _properties  # noqa: E402,F401
 from . import loin as _loin  # noqa: E402,F401
 from . import processes as _processes  # noqa: E402,F401
+from . import documents as _documents  # noqa: E402,F401
 from . import inheritance as _inheritance  # noqa: E402,F401

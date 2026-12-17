@@ -10,7 +10,7 @@ import { openUi, useUi } from "../state/ui";
 /** An editor popup is open: don't replace it (that would drop unsaved changes). */
 const editorOpen = () => {
   const s = useUi.getState();
-  return !!(s.classEditor || s.propertyEditor || s.cpEditor || s.purposeEditor || s.processEditor);
+  return !!(s.classEditor || s.propertyEditor || s.cpEditor || s.purposeEditor || s.processEditor || s.documentEditor);
 };
 
 export function editClassPopup(code: string) {

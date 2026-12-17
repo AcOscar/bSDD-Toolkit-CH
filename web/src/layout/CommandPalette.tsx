@@ -6,6 +6,7 @@ import {
   IconBolt,
   IconChartDots3,
   IconFileExport,
+  IconFileText,
   IconLayoutDashboard,
   IconList,
   IconListCheck,
@@ -22,14 +23,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rowScore } from "../fuzzy";
 import { GOP, MATERIAL } from "../model";
-import { go, openClass, openProcess, openProperty, openPurpose } from "../state/nav";
+import { go, openClass, openDocument, openProcess, openProperty, openPurpose } from "../state/nav";
 import { useProject } from "../state/project";
 import { openUi, useUi } from "../state/ui";
 import { useReadOnly } from "../state/readonly";
 
 interface Item {
   key: string;
-  kind: "action" | "class" | "group" | "property" | "purpose" | "process";
+  kind: "action" | "class" | "group" | "property" | "purpose" | "process" | "document";
   label: string;
   sub?: string;
   cells: string[];
@@ -67,6 +68,7 @@ export function CommandPalette() {
       a("go-properties", t("Properties"), <IconList size={16} />, () => go("properties")),
       a("go-purposes", t("Use Cases"), <IconTargetArrow size={16} />, () => go("purposes")),
       a("go-processes", t("Processes"), <IconRoute2 size={16} />, () => go("processes")),
+      a("go-documents", t("Documents"), <IconFileText size={16} />, () => go("documents")),
       a("go-loin", t("Level of Information Need"), <IconListCheck size={16} />, () => go("loin")),
       a("go-graph", t("Graph viewer"), <IconChartDots3 size={16} />, () => go("graph")),
       a("go-export", t("Export"), <IconFileExport size={16} />, () => go("export")),
@@ -75,6 +77,7 @@ export function CommandPalette() {
       a("new-property", t("New property"), <IconPlus size={16} />, () => openUi({ propertyEditor: {} })),
       a("new-purpose", t("New Use Case"), <IconPlus size={16} />, () => openUi({ purposeEditor: { onCreated: (g) => go("purposes", g) } })),
       a("new-process", t("New Process"), <IconPlus size={16} />, () => openUi({ processEditor: { onCreated: (g) => go("processes", g) } })),
+      a("new-document", t("New Document"), <IconPlus size={16} />, () => openUi({ documentEditor: { onCreated: (g) => go("documents", g) } })),
       a("shell", t("Python shell"), <IconTerminal2 size={16} />, () => openUi({ shell: !useUi.getState().shell })),
       a("share", t("Share"), <IconShare size={16} />, () => openUi({ share: true })),
     ].filter((x) => !ro || !x.key.startsWith("new-"));
@@ -105,6 +108,10 @@ export function CommandPalette() {
     for (const pr of doc.extras.processes ?? []) {
       out.push({ key: `pr:${pr.guid}`, kind: "process", label: pr.name, sub: pr.description ?? undefined, cells: [pr.name, pr.description ?? "", pr.guid], icon: <IconRoute2 size={16} />, run: () => openProcess(pr.guid) });
     }
+    for (const dm of doc.extras.documents ?? []) {
+      const label = dm.dokumentart || dm.dtc || dm.guid;
+      out.push({ key: `d:${dm.guid}`, kind: "document", label, sub: dm.dtc || undefined, cells: [dm.dtc, dm.dokumentart, dm.ergaenzung ?? "", dm.fachbereiche ?? "", dm.sia_phasen ?? "", dm.guid], icon: <IconFileText size={16} />, run: () => openDocument(dm.guid) });
+    }
     return out;
   }, [doc]);
 
@@ -128,7 +135,7 @@ export function CommandPalette() {
     close();
     it.run();
   };
-  const kindLabel: Record<Item["kind"], string> = { action: t("Action"), class: t("Class"), group: t("Group of properties"), property: t("Property"), purpose: t("Use Case"), process: t("Process") };
+  const kindLabel: Record<Item["kind"], string> = { action: t("Action"), class: t("Class"), group: t("Group of properties"), property: t("Property"), purpose: t("Use Case"), process: t("Process"), document: t("Document") };
 
   return (
     <Modal opened onClose={close} withCloseButton={false} size="lg" padding={0} yOffset="10vh" zIndex={500}>

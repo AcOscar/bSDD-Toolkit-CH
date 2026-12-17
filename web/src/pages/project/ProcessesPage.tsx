@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { divider, useContextMenu } from "../../components/ContextMenu";
 import { askConfirm, askText } from "../../components/dialogs";
-import { ProcessForm, isDemandRelation, type ProcessSection } from "../../forms/ProcessForm";
+import { ProcessForm, isDemandRelation, isProcessDocumentRelation, type ProcessSection } from "../../forms/ProcessForm";
 import { Split } from "../../layout/Split";
 import { attempt, notifyOk } from "../../notify";
 import { go } from "../../state/nav";
@@ -196,9 +196,12 @@ function ProcessDetail({ guid }: { guid: string }) {
   const formSections: [ProcessSection, string][] = [
     ["general", t("General")],
     ["demand", t("Demand")],
+    ["documents", t("Documents")],
     ["relations", t("Relations")],
   ];
+  const allDocuments = doc?.extras.documents ?? [];
   const demandCount = (process.relations ?? []).filter((r) => isDemandRelation(r, doc?.dictionary)).length;
+  const docCount = (process.relations ?? []).filter((r) => isProcessDocumentRelation(r, allDocuments)).length;
 
   return (
     <div className="detail">
@@ -232,6 +235,7 @@ function ProcessDetail({ guid }: { guid: string }) {
             <Tabs.Tab key={k} value={k}>
               {label}
               {k === "demand" && <Badge size="xs" variant="light" color="gray" ml={4}>{demandCount}</Badge>}
+              {k === "documents" && <Badge size="xs" variant="light" color="gray" ml={4}>{docCount}</Badge>}
               {k === "relations" && <Badge size="xs" variant="light" color="gray" ml={4}>{(process.relations ?? []).length}</Badge>}
             </Tabs.Tab>
           ))}

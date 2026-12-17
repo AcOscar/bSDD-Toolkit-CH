@@ -1,14 +1,15 @@
 import { Anchor, Badge, Button, Grid, Group, Input, Paper, Tabs, Text, TextInput, Textarea } from "@mantine/core";
-import { IconRoute2 } from "@tabler/icons-react";
+import { IconFileText, IconRoute2 } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RelationsEditor } from "../components/fields";
 import { attempt } from "../notify";
-import { openProcess } from "../state/nav";
+import { openDocument, openProcess } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
-import type { LoinEntry, ProcessEntry, PurposeRelation } from "../types";
+import type { DocumentEntry, LoinEntry, ProcessEntry, PurposeRelation } from "../types";
+import { documentFullLabel } from "./DocumentForm";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
 export const PURPOSE_FIELDS = [
@@ -26,13 +27,20 @@ export const PURPOSE_FIELDS = [
 ] as const;
 
 export type PurposeFormState = Record<(typeof PURPOSE_FIELDS)[number], string>;
-export type PurposeSection = "general" | "processes" | "relations";
+export type PurposeSection = "general" | "processes" | "documents" | "relations";
 
 /** True if a use case relation points to a Process (shown on the "Processes" tab). */
 export function isPurposeProcessRelation(r: PurposeRelation, processes: ProcessEntry[]): boolean {
   if (r.RelatedTargetKind === "process") return true;
-  if (r.RelatedTargetKind === "purpose") return false;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "document") return false;
   return processes.some((p) => p.guid === r.RelatedPurposeUri);
+}
+
+/** True if a use case relation points to a Document (shown on the "Documents" tab). */
+export function isPurposeDocumentRelation(r: PurposeRelation, documents: DocumentEntry[]): boolean {
+  if (r.RelatedTargetKind === "document") return true;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process") return false;
+  return documents.some((d) => d.guid === r.RelatedPurposeUri);
 }
 
 export interface PurposeFormProps {
@@ -89,13 +97,22 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
   }, [guid, remoteKey]);
 
   const allProcesses = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
+  const allDocuments = useMemo(() => doc?.extras.documents ?? [], [doc?.extras.documents]);
   const processRelations = useMemo(
     () => relations.filter((r) => isPurposeProcessRelation(r, allProcesses)),
     [relations, allProcesses],
   );
-  const otherRelations = useMemo(
+  const nonProcessRelations = useMemo(
     () => relations.filter((r) => !isPurposeProcessRelation(r, allProcesses)),
     [relations, allProcesses],
+  );
+  const documentRelations = useMemo(
+    () => relations.filter((r) => isPurposeDocumentRelation(r, allDocuments)),
+    [relations, allDocuments],
+  );
+  const nonDocumentRelations = useMemo(
+    () => relations.filter((r) => !isPurposeDocumentRelation(r, allDocuments)),
+    [relations, allDocuments],
   );
   const linkedProcesses = useMemo(() => {
     const ids = new Set<string>();
@@ -107,6 +124,10 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
     }
     return allProcesses.filter((pr) => ids.has(pr.guid));
   }, [processRelations, allProcesses, guid]);
+  const linkedDocuments = useMemo(() => {
+    const ids = new Set(documentRelations.map((r) => r.RelatedPurposeUri));
+    return allDocuments.filter((d) => ids.has(d.guid));
+  }, [documentRelations, allDocuments]);
 
   if (!doc) return null;
 
@@ -256,7 +277,7 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
             maxRows={6}
           />
         </Grid.Col>
-        <Grid.Col span={12}>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
           <Input.Wrapper label={t("Processes")}>
             <Paper withBorder px="sm" py={8} radius="md" mt={4}>
               {linkedProcesses.length > 0 ? (
@@ -282,13 +303,47 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
             </Paper>
           </Input.Wrapper>
         </Grid.Col>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
+          <Input.Wrapper label={t("Documents")}>
+            <Paper withBorder px="sm" py={8} radius="md" mt={4}>
+              {linkedDocuments.length > 0 ? (
+                <Group gap={6} wrap="wrap">
+                  {linkedDocuments.map((d) => (
+                    <Anchor
+                      key={d.guid}
+                      size="xs"
+                      onClick={() => {
+                        if (!inline) onCancel?.();
+                        openDocument(d.guid);
+                      }}
+                    >
+                      <Badge size="sm" variant="light" color="grape" leftSection={<IconFileText size={12} />} style={{ cursor: "pointer" }}>
+                        {documentFullLabel(d)}
+                      </Badge>
+                    </Anchor>
+                  ))}
+                </Group>
+              ) : (
+                <Text size="sm" c="dimmed">{t("No linked documents")}</Text>
+              )}
+            </Paper>
+          </Input.Wrapper>
+        </Grid.Col>
       </Grid>
     ),
     processes: (
       <RelationsEditor
         kind="purpose-processes"
         relations={processRelations}
-        onChange={(nextProcs) => setRelations([...otherRelations, ...(nextProcs as PurposeRelation[])])}
+        onChange={(nextProcs) => setRelations([...nonProcessRelations, ...(nextProcs as PurposeRelation[])])}
+        selfCode={guid}
+      />
+    ),
+    documents: (
+      <RelationsEditor
+        kind="purpose-documents"
+        relations={documentRelations}
+        onChange={(nextDocs) => setRelations([...nonDocumentRelations, ...(nextDocs as PurposeRelation[])])}
         selfCode={guid}
       />
     ),
@@ -311,6 +366,7 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
           <Tabs.List mb="sm">
             <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
             <Tabs.Tab value="processes">{t("Processes")} ({processRelations.length})</Tabs.Tab>
+            <Tabs.Tab value="documents">{t("Documents")} ({documentRelations.length})</Tabs.Tab>
             <Tabs.Tab value="relations">{t("Relations")} ({relations.length})</Tabs.Tab>
           </Tabs.List>
           {(Object.keys(parts) as PurposeSection[]).map((k) => (

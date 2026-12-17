@@ -30,12 +30,18 @@ export interface ProcessEditorTarget {
   onCreated?: (guid: string) => void;
 }
 
+export interface DocumentEditorTarget {
+  guid?: string;
+  onCreated?: (guid: string) => void;
+}
+
 interface UiState {
   classEditor: ClassEditorTarget | null;
   cpEditor: CpEditorTarget | null;
   propertyEditor: PropertyEditorTarget | null;
   purposeEditor: PurposeEditorTarget | null;
   processEditor: ProcessEditorTarget | null;
+  documentEditor: DocumentEditorTarget | null;
   dictionaryEditor: boolean;
   propertiesWindow: boolean;
   gopWindow: boolean;
@@ -59,6 +65,7 @@ export const useUi = create<UiState>((set) => ({
   propertyEditor: null,
   purposeEditor: null,
   processEditor: null,
+  documentEditor: null,
   dictionaryEditor: false,
   propertiesWindow: false,
   gopWindow: false,

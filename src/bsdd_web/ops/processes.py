@@ -113,8 +113,21 @@ def refresh_process_demand_names(ctx: Ctx) -> None:
                 rel["RelatedProcessName"] = dname
 
 
+def _document_display_name(entry: dict[str, Any]) -> str:
+    dtc = (entry.get("dtc") or "").strip()
+    art = (entry.get("dokumentart") or "").strip()
+    if dtc and art:
+        return f"{dtc} – {art}"
+    return art or dtc or entry.get("guid", "")
+
+
+def _document_lookup(ctx: Ctx) -> dict[str, str]:
+    return {d["guid"]: _document_display_name(d) for d in ctx.extras.documents}
+
+
 def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
     targets = _target_lookup(ctx)
+    docs = _document_lookup(ctx)
     demand = _demand_target_lookup(ctx) if owner_kind == "process" else {}
     uk = _uri_key(owner_kind)
     nk = _name_key(owner_kind)
@@ -123,7 +136,11 @@ def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]
         target = (item.get(uk) or "").strip()
         if not target:
             raise OpError("Relation target must not be empty")
-        default_ref = target in demand or (owner_kind == "purpose" and target in targets and targets[target][0] == "process")
+        default_ref = (
+            target in demand
+            or target in docs
+            or (owner_kind == "purpose" and target in targets and targets[target][0] == "process")
+        )
         rtype = (item.get("RelationType") or ("HasReference" if default_ref else "")).strip()
         if rtype not in ENTRY_RELATION_TYPES:
             raise OpError(f"Invalid relation type '{rtype}'")
@@ -132,6 +149,9 @@ def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]
             tkind, tentry = targets[target]
             rel[nk] = tentry["name"]
             rel["RelatedTargetKind"] = tkind
+        elif target in docs:
+            rel[nk] = docs[target]
+            rel["RelatedTargetKind"] = "document"
         elif target in demand:
             tkind, dname = demand[target]
             rel[nk] = dname
@@ -139,7 +159,7 @@ def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]
         else:
             if item.get(nk):
                 rel[nk] = str(item[nk]).strip()
-            if item.get("RelatedTargetKind") in ("purpose", "process", "gop", "class_property"):
+            if item.get("RelatedTargetKind") in ("purpose", "process", "gop", "class_property", "document"):
                 rel["RelatedTargetKind"] = item["RelatedTargetKind"]
         if item.get("OwnedUri"):
             rel["OwnedUri"] = str(item["OwnedUri"]).strip()
