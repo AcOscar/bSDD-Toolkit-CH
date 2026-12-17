@@ -21,7 +21,7 @@ import { askConfirm, askText } from "../../components/dialogs";
 import { specKey } from "../../components/LoinMatrix";
 import { editClassPopup, useClicks } from "../../components/popupEdit";
 import { Toggle } from "../../components/Toggle";
-import { PurposeForm, type PurposeSection } from "../../forms/PurposeForm";
+import { PurposeForm, isPurposeProcessRelation, type PurposeSection } from "../../forms/PurposeForm";
 import { Split } from "../../layout/Split";
 import { attempt, notifyOk } from "../../notify";
 import { go, openClass } from "../../state/nav";
@@ -256,8 +256,11 @@ function PurposeDetail({ guid }: { guid: string }) {
 
   const formSections: [PurposeSection, string][] = [
     ["general", t("General")],
+    ["processes", t("Processes")],
     ["relations", t("Relations")],
   ];
+  const allProcesses = doc?.extras.processes ?? [];
+  const procCount = (purpose.relations ?? []).filter((r) => isPurposeProcessRelation(r, allProcesses)).length;
 
   return (
     <div className="detail">
@@ -291,6 +294,7 @@ function PurposeDetail({ guid }: { guid: string }) {
           {formSections.map(([k, label]) => (
             <Tabs.Tab key={k} value={k}>
               {label}
+              {k === "processes" && <Badge size="xs" variant="light" color="gray" ml={4}>{procCount}</Badge>}
               {k === "relations" && <Badge size="xs" variant="light" color="gray" ml={4}>{(purpose.relations ?? []).length}</Badge>}
             </Tabs.Tab>
           ))}

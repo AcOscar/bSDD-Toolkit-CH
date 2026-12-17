@@ -844,5 +844,10 @@
  "Target use case, process, group of properties or class property…": "Ziel: Anwendungsfall, Prozess, Merkmalssatz oder Klassenmerkmal…",
  "Link groups of properties and class properties required by this process. They also appear under Relations.": "Merkmalssätze und Klassenmerkmale verknüpfen, die für diesen Prozess benötigt werden. Sie erscheinen auch unter Beziehungen.",
  "Link this process to use cases, other processes, groups of properties, class properties or external references.": "Diesen Prozess mit Anwendungsfällen, anderen Prozessen, Merkmalssätzen, Klassenmerkmalen oder externen Referenzen verknüpfen.",
- "Target groups of properties or class properties": "Ziel-Merkmalssätze oder -Klassenmerkmale"
+ "Target groups of properties or class properties": "Ziel-Merkmalssätze oder -Klassenmerkmale",
+ "Process: name or GUID…": "Prozess: Name oder GUID…",
+ "Link processes to this use case. They also appear under Relations.": "Prozesse mit diesem Anwendungsfall verknüpfen. Sie erscheinen auch unter Beziehungen.",
+ "Target processes": "Ziel-Prozesse",
+ "No linked processes": "Keine verknüpften Prozesse",
+ "No linked use cases": "Keine verknüpften Anwendungsfälle"
 }

@@ -123,7 +123,8 @@ def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]
         target = (item.get(uk) or "").strip()
         if not target:
             raise OpError("Relation target must not be empty")
-        rtype = (item.get("RelationType") or ("HasReference" if target in demand else "")).strip()
+        default_ref = target in demand or (owner_kind == "purpose" and target in targets and targets[target][0] == "process")
+        rtype = (item.get("RelationType") or ("HasReference" if default_ref else "")).strip()
         if rtype not in ENTRY_RELATION_TYPES:
             raise OpError(f"Invalid relation type '{rtype}'")
         rel: dict[str, Any] = {"RelationType": rtype, uk: target}

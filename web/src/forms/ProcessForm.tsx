@@ -1,9 +1,11 @@
-import { Button, Grid, Group, Tabs, TextInput, Textarea } from "@mantine/core";
+import { Anchor, Badge, Button, Grid, Group, Input, Paper, Tabs, Text, TextInput, Textarea } from "@mantine/core";
+import { IconTargetArrow } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RelationsEditor } from "../components/fields";
 import { GOP } from "../model";
 import { attempt } from "../notify";
+import { openPurpose } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
@@ -87,6 +89,22 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
     () => relations.filter((r) => !isDemandRelation(r, doc?.dictionary)),
     [relations, doc?.dictionary],
   );
+
+  const allPurposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
+  const linkedPurposes = useMemo(() => {
+    const ids = new Set<string>();
+    for (const r of relations) {
+      if (r.RelatedTargetKind === "purpose" || allPurposes.some((p) => p.guid === r.RelatedProcessUri)) {
+        ids.add(r.RelatedProcessUri);
+      }
+    }
+    if (guid) {
+      for (const uc of allPurposes) {
+        if ((uc.relations ?? []).some((r) => r.RelatedPurposeUri === guid)) ids.add(uc.guid);
+      }
+    }
+    return allPurposes.filter((uc) => ids.has(uc.guid));
+  }, [relations, allPurposes, guid]);
 
   if (!doc) return null;
 
@@ -235,6 +253,32 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
             minRows={2}
             maxRows={6}
           />
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <Input.Wrapper label={t("Use Cases")}>
+            <Paper withBorder px="sm" py={8} radius="md" mt={4}>
+              {linkedPurposes.length > 0 ? (
+                <Group gap={6} wrap="wrap">
+                  {linkedPurposes.map((uc) => (
+                    <Anchor
+                      key={uc.guid}
+                      size="xs"
+                      onClick={() => {
+                        if (!inline) onCancel?.();
+                        openPurpose(uc.guid);
+                      }}
+                    >
+                      <Badge size="sm" variant="light" color="blue" leftSection={<IconTargetArrow size={12} />} style={{ cursor: "pointer" }}>
+                        {uc.name}
+                      </Badge>
+                    </Anchor>
+                  ))}
+                </Group>
+              ) : (
+                <Text size="sm" c="dimmed">{t("No linked use cases")}</Text>
+              )}
+            </Paper>
+          </Input.Wrapper>
         </Grid.Col>
       </Grid>
     ),

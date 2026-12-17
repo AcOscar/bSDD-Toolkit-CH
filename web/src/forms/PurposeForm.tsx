@@ -1,12 +1,14 @@
-import { Button, Grid, Group, Tabs, TextInput, Textarea } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { Anchor, Badge, Button, Grid, Group, Input, Paper, Tabs, Text, TextInput, Textarea } from "@mantine/core";
+import { IconRoute2 } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RelationsEditor } from "../components/fields";
 import { attempt } from "../notify";
+import { openProcess } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
-import type { LoinEntry, PurposeRelation } from "../types";
+import type { LoinEntry, ProcessEntry, PurposeRelation } from "../types";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
 export const PURPOSE_FIELDS = [
@@ -24,7 +26,14 @@ export const PURPOSE_FIELDS = [
 ] as const;
 
 export type PurposeFormState = Record<(typeof PURPOSE_FIELDS)[number], string>;
-export type PurposeSection = "general" | "relations";
+export type PurposeSection = "general" | "processes" | "relations";
+
+/** True if a use case relation points to a Process (shown on the "Processes" tab). */
+export function isPurposeProcessRelation(r: PurposeRelation, processes: ProcessEntry[]): boolean {
+  if (r.RelatedTargetKind === "process") return true;
+  if (r.RelatedTargetKind === "purpose") return false;
+  return processes.some((p) => p.guid === r.RelatedPurposeUri);
+}
 
 export interface PurposeFormProps {
   guid?: string;
@@ -78,6 +87,26 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
     lastGuid.current = guid;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guid, remoteKey]);
+
+  const allProcesses = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
+  const processRelations = useMemo(
+    () => relations.filter((r) => isPurposeProcessRelation(r, allProcesses)),
+    [relations, allProcesses],
+  );
+  const otherRelations = useMemo(
+    () => relations.filter((r) => !isPurposeProcessRelation(r, allProcesses)),
+    [relations, allProcesses],
+  );
+  const linkedProcesses = useMemo(() => {
+    const ids = new Set<string>();
+    for (const r of processRelations) ids.add(r.RelatedPurposeUri);
+    if (guid) {
+      for (const pr of allProcesses) {
+        if ((pr.relations ?? []).some((r) => r.RelatedProcessUri === guid)) ids.add(pr.guid);
+      }
+    }
+    return allProcesses.filter((pr) => ids.has(pr.guid));
+  }, [processRelations, allProcesses, guid]);
 
   if (!doc) return null;
 
@@ -227,7 +256,41 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
             maxRows={6}
           />
         </Grid.Col>
+        <Grid.Col span={12}>
+          <Input.Wrapper label={t("Processes")}>
+            <Paper withBorder px="sm" py={8} radius="md" mt={4}>
+              {linkedProcesses.length > 0 ? (
+                <Group gap={6} wrap="wrap">
+                  {linkedProcesses.map((pr) => (
+                    <Anchor
+                      key={pr.guid}
+                      size="xs"
+                      onClick={() => {
+                        if (!inline) onCancel?.();
+                        openProcess(pr.guid);
+                      }}
+                    >
+                      <Badge size="sm" variant="light" color="teal" leftSection={<IconRoute2 size={12} />} style={{ cursor: "pointer" }}>
+                        {pr.name}
+                      </Badge>
+                    </Anchor>
+                  ))}
+                </Group>
+              ) : (
+                <Text size="sm" c="dimmed">{t("No linked processes")}</Text>
+              )}
+            </Paper>
+          </Input.Wrapper>
+        </Grid.Col>
       </Grid>
+    ),
+    processes: (
+      <RelationsEditor
+        kind="purpose-processes"
+        relations={processRelations}
+        onChange={(nextProcs) => setRelations([...otherRelations, ...(nextProcs as PurposeRelation[])])}
+        selfCode={guid}
+      />
     ),
     relations: (
       <RelationsEditor
@@ -247,6 +310,7 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
         <Tabs defaultValue="general" keepMounted={false}>
           <Tabs.List mb="sm">
             <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
+            <Tabs.Tab value="processes">{t("Processes")} ({processRelations.length})</Tabs.Tab>
             <Tabs.Tab value="relations">{t("Relations")} ({relations.length})</Tabs.Tab>
           </Tabs.List>
           {(Object.keys(parts) as PurposeSection[]).map((k) => (

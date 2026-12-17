@@ -14,7 +14,7 @@ import type { ClassRelation, ProcessRelation, ProcessTargetKind, PropertyRelatio
 import { Toggle } from "./Toggle";
 import { editClassPopup, editClassPropertyPopup, editPropertyPopup, useClicks } from "./popupEdit";
 
-type RelationKind = "class" | "property" | "purpose" | "process" | "process-demand";
+type RelationKind = "class" | "property" | "purpose" | "purpose-processes" | "process" | "process-demand";
 type AnyRelation = ClassRelation | PropertyRelation | PurposeRelation | ProcessRelation;
 type Status = "internal" | "external" | "unknown";
 
@@ -24,7 +24,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const doc = useProject((s) => s.doc);
   const idx = useProject((s) => s.idx);
   const allowUnknown = useSettings((s) => s.allowUnknownUri);
-  const [type, setType] = useState<string>(kind === "process-demand" ? "HasReference" : "IsSimilarTo");
+  const [type, setType] = useState<string>(kind === "process-demand" || kind === "purpose-processes" ? "HasReference" : "IsSimilarTo");
   const [target, setTarget] = useState("");
   const [fraction, setFraction] = useState<number | null>(null);
   const [owned, setOwned] = useState("");
@@ -40,8 +40,11 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const purposesByGuid = useMemo(() => new Map(purposes.map((p) => [p.guid, p])), [purposes]);
   const processesByGuid = useMemo(() => new Map(processes.map((p) => [p.guid, p])), [processes]);
   const isDemand = kind === "process-demand";
+  const isPurposeProcs = kind === "purpose-processes";
+  const isSimplified = isDemand || isPurposeProcs;
   const isProcess = kind === "process" || isDemand;
-  const isCross = kind === "purpose" || isProcess;
+  const isPurpose = kind === "purpose" || isPurposeProcs;
+  const isCross = isPurpose || isProcess;
   const gops = useMemo(() => (isProcess && d ? (d.Classes ?? []).filter((c) => c.ClassType === GOP) : []), [isProcess, d]);
   const gopsByCode = useMemo(() => new Map(gops.map((g) => [g.Code, g])), [gops]);
   const classProps = useMemo(() => {
@@ -60,8 +63,8 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const classPropsByKey = useMemo(() => new Map(classProps.map((x) => [x.key, x])), [classProps]);
   const useOwnUri = !!d?.UseOwnUri && !isCross;
   const types = kind === "class" ? CLASS_RELATION_TYPES : kind === "property" ? PROPERTY_RELATION_TYPES : PURPOSE_RELATION_TYPES;
-  const uriKey = kind === "class" ? "RelatedClassUri" : kind === "property" ? "RelatedPropertyUri" : kind === "purpose" ? "RelatedPurposeUri" : "RelatedProcessUri";
-  const nameKey = kind === "class" ? "RelatedClassName" : kind === "property" ? "RelatedPropertyName" : kind === "purpose" ? "RelatedPurposeName" : "RelatedProcessName";
+  const uriKey = kind === "class" ? "RelatedClassUri" : kind === "property" ? "RelatedPropertyUri" : isPurpose ? "RelatedPurposeUri" : "RelatedProcessUri";
+  const nameKey = kind === "class" ? "RelatedClassName" : kind === "property" ? "RelatedPropertyName" : isPurpose ? "RelatedPurposeName" : "RelatedProcessName";
   const ikind = kind === "class" ? "class" : "prop";
 
   const options = useMemo(() => {
@@ -79,21 +82,29 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         ? classProps.map((cp) => ({ value: cp.key, label: `${t("ClassProperty")}: ${cp.display} (${cp.key})` }))
         : [];
       if (isDemand) return [...gopOpts, ...cpOpts];
-      const purposeOpts = purposes
-        .filter((p) => p.guid !== selfCode)
-        .map((p) => ({ value: p.guid, label: `${t("Use Case")}: ${p.name} (${p.guid.slice(0, 8)})` }));
       const processOpts = processes
         .filter((p) => p.guid !== selfCode)
         .map((p) => ({ value: p.guid, label: `${t("Process")}: ${p.name} (${p.guid.slice(0, 8)})` }));
+      if (isPurposeProcs) return processOpts;
+      const purposeOpts = purposes
+        .filter((p) => p.guid !== selfCode)
+        .map((p) => ({ value: p.guid, label: `${t("Use Case")}: ${p.name} (${p.guid.slice(0, 8)})` }));
       return [...purposeOpts, ...processOpts, ...gopOpts, ...cpOpts];
     }
     return (d.Properties ?? []).filter((p) => p.Code !== selfCode).map((p) => ({ value: p.Code, label: `${p.Name} (${p.Code})` }));
-  }, [d, kind, isCross, isProcess, isDemand, type, selfCode, purposes, processes, gops, classProps, t]);
+  }, [d, kind, isCross, isProcess, isDemand, isPurposeProcs, type, selfCode, purposes, processes, gops, classProps, t]);
 
   /** Resolve a code/GUID or URI: internal item, external URI or unknown. */
   const resolve = (ref: string): { status: Status; code?: string; targetKind?: ProcessTargetKind } => {
     if (!ref || !d) return { status: "unknown" };
     if (isCross) {
+      if (isPurposeProcs) {
+        if (processesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "process" };
+        const low = ref.toLowerCase();
+        const byProcessName = processes.find((p) => p.name.toLowerCase() === low);
+        if (byProcessName) return { status: "internal", code: byProcessName.guid, targetKind: "process" };
+        return { status: "unknown" };
+      }
       if (isProcess) {
         if (gopsByCode.has(ref)) return { status: "internal", code: ref, targetKind: "gop" };
         if (classPropsByKey.has(ref)) return { status: "internal", code: ref, targetKind: "class_property" };
@@ -260,7 +271,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     <div className="av-editor">
       {/* add bar */}
       <div className="rel-addbar">
-        {!isDemand && (
+        {!isSimplified && (
           <Select
             data={typeData}
             value={type}
@@ -282,11 +293,13 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
               ? t("Target class: name, code or URI…")
               : isDemand
                 ? t("Group of properties or class property: name or code…")
-                : isProcess
-                  ? t("Target use case, process, group of properties or class property…")
-                  : kind === "purpose"
-                    ? t("Target use case or process: name, GUID or URI…")
-                    : t("Target property: name, code or URI…")
+                : isPurposeProcs
+                  ? t("Process: name or GUID…")
+                  : isProcess
+                    ? t("Target use case, process, group of properties or class property…")
+                    : kind === "purpose"
+                      ? t("Target use case or process: name, GUID or URI…")
+                      : t("Target property: name, code or URI…")
           }
           style={{ flex: "1 1 240px" }}
           limit={80}
@@ -311,7 +324,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         <Menu position="bottom-end" shadow="md">
           <Menu.Target><ActionIcon variant="default" size="lg" aria-label={t("More")}><IconDots size={16} /></ActionIcon></Menu.Target>
           <Menu.Dropdown>
-            {!isDemand && <Menu.Item leftSection={<IconSortAZ size={14} />} onClick={() => sortBy((x) => `${x.r.RelationType}|${nameOf(x.r, x.code)}`)} disabled={rows.length < 2}>{t("Sort by relation type")}</Menu.Item>}
+            {!isSimplified && <Menu.Item leftSection={<IconSortAZ size={14} />} onClick={() => sortBy((x) => `${x.r.RelationType}|${nameOf(x.r, x.code)}`)} disabled={rows.length < 2}>{t("Sort by relation type")}</Menu.Item>}
             <Menu.Item leftSection={<IconSortAZ size={14} />} onClick={() => sortBy((x) => String(nameOf(x.r, x.code)))} disabled={rows.length < 2}>{t("Sort by target")}</Menu.Item>
             <Menu.Divider />
             <Menu.Item leftSection={<IconCopy size={14} />} onClick={copyAll} disabled={!rows.length}>{t("Copy as table")}</Menu.Item>
@@ -344,7 +357,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
             <Table.Tr>
               <Table.Th w={28} />
               <Table.Th w={50}><Toggle size="xs" checked={allSelected} indeterminate={!allSelected && selected.size > 0} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((x) => x.i)))} aria-label={t("Select all")} /></Table.Th>
-              {!isDemand && <Table.Th style={{ width: 170 }}>{t("Relation")}</Table.Th>}
+              {!isSimplified && <Table.Th style={{ width: 170 }}>{t("Relation")}</Table.Th>}
               <Table.Th>{t("Target")}</Table.Th>
               <Table.Th>{t("URI / Code")}</Table.Th>
               {kind === "class" && <Table.Th style={{ width: 90 }}>{t("Fraction")}</Table.Th>}
@@ -388,7 +401,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
                     </span>
                   </Table.Td>
                   <Table.Td><Toggle size="xs" checked={selected.has(i)} onChange={() => toggle(i)} aria-label={t("Select")} /></Table.Td>
-                  {!isDemand && (
+                  {!isSimplified && (
                     <Table.Td>
                       <Select
                         className="rel-type"
@@ -503,11 +516,13 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
                 ? t("Link this class to other classes of this or another bSDD dictionary.")
                 : isDemand
                   ? t("Link groups of properties and class properties required by this process. They also appear under Relations.")
-                  : kind === "process"
-                    ? t("Link this process to use cases, other processes, groups of properties, class properties or external references.")
-                    : kind === "purpose"
-                      ? t("Link this use case to other use cases, processes or external references.")
-                      : t("Link this property to other properties of this or another bSDD dictionary.")}
+                  : isPurposeProcs
+                    ? t("Link processes to this use case. They also appear under Relations.")
+                    : kind === "process"
+                      ? t("Link this process to use cases, other processes, groups of properties, class properties or external references.")
+                      : kind === "purpose"
+                        ? t("Link this use case to other use cases, processes or external references.")
+                        : t("Link this property to other properties of this or another bSDD dictionary.")}
             </Text>
           </Stack>
         )}
@@ -541,7 +556,7 @@ function PasteDialog(props: {
   return (
     <Modal opened={props.opened} onClose={props.onClose} title={t("Add several relations")} size="lg" zIndex={400}>
       <Stack gap="xs">
-        {props.kind !== "process-demand" && (
+        {props.kind !== "process-demand" && props.kind !== "purpose-processes" && (
           <Select label={t("Relation")} data={props.types} value={type} onChange={(v) => setType(v ?? type)} allowDeselect={false} renderOption={props.renderType} comboboxProps={{ zIndex: 500 }} />
         )}
         <Textarea
@@ -550,9 +565,11 @@ function PasteDialog(props: {
               ? t("Target classes")
               : props.kind === "process-demand"
                 ? t("Target groups of properties or class properties")
-                : props.kind === "process" || props.kind === "purpose"
-                  ? t("Target use cases or processes")
-                  : t("Target properties")
+                : props.kind === "purpose-processes"
+                  ? t("Target processes")
+                  : props.kind === "process" || props.kind === "purpose"
+                    ? t("Target use cases or processes")
+                    : t("Target properties")
           }
           description={t("One code or bSDD URI per line. Unknown, duplicate and self references are skipped.")}
           autosize
