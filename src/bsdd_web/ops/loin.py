@@ -8,6 +8,13 @@ from typing import Any
 from bsdd_web.services import loin as L
 
 from . import Ctx, OpError, op
+from .processes import (
+    ENTRY_TEXT_FIELDS as PURPOSE_TEXT_FIELDS,
+    remove_dangling_cross_relations,
+    resolve_entry_relations,
+    sync_entry_inverse,
+    update_cross_relation_names,
+)
 
 
 def _state(ctx: Ctx) -> dict[str, Any]:
@@ -38,104 +45,6 @@ def reset(ctx: Ctx) -> None:
     ctx.extras.loin = L.default_state()
 
 
-PURPOSE_TEXT_FIELDS = (
-    "description",
-    "process_owner",
-    "data_owner",
-    "trigger",
-    "target_benefit",
-    "short_process",
-    "waveware_modules",
-    "operational_data_maintenance",
-    "interfaces",
-    "normative_basis",
-)
-PURPOSE_RELATION_TYPES = {
-    "HasReference",
-    "IsEqualTo",
-    "IsSimilarTo",
-    "IsParentOf",
-    "IsChildOf",
-    "HasPart",
-    "IsPartOf",
-}
-PURPOSE_INVERSE = {
-    "IsChildOf": "IsParentOf",
-    "IsParentOf": "IsChildOf",
-    "HasPart": "IsPartOf",
-    "IsPartOf": "HasPart",
-    "IsEqualTo": "IsEqualTo",
-    "IsSimilarTo": "IsSimilarTo",
-}
-
-
-def _resolve_purpose_relations(purposes: list[dict[str, Any]], raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    by_guid = {p["guid"]: p for p in purposes}
-    out: list[dict[str, Any]] = []
-    for item in raw:
-        rtype = (item.get("RelationType") or "").strip()
-        if rtype not in PURPOSE_RELATION_TYPES:
-            raise OpError(f"Invalid relation type '{rtype}'")
-        target = (item.get("RelatedPurposeUri") or "").strip()
-        if not target:
-            raise OpError("Relation target must not be empty")
-        rel: dict[str, Any] = {"RelationType": rtype, "RelatedPurposeUri": target}
-        if target in by_guid:
-            rel["RelatedPurposeName"] = by_guid[target]["name"]
-        elif item.get("RelatedPurposeName"):
-            rel["RelatedPurposeName"] = str(item["RelatedPurposeName"]).strip()
-        if item.get("OwnedUri"):
-            rel["OwnedUri"] = str(item["OwnedUri"]).strip()
-        out.append(rel)
-    return out
-
-
-def _sync_purpose_inverse(
-    purposes: list[dict[str, Any]],
-    start: dict[str, Any],
-    old: list[dict[str, Any]],
-    new: list[dict[str, Any]],
-) -> None:
-    by_guid = {p["guid"]: p for p in purposes}
-    old_keys = {(r["RelatedPurposeUri"], r["RelationType"]) for r in old}
-    new_keys = {(r["RelatedPurposeUri"], r["RelationType"]) for r in new}
-    start_guid = start["guid"]
-    for rels, mode in ((old, "remove"), (new, "add")):
-        for rel in rels:
-            key = (rel["RelatedPurposeUri"], rel["RelationType"])
-            if mode == "remove" and key in new_keys:
-                continue
-            if mode == "add" and key in old_keys:
-                continue
-            inverse = PURPOSE_INVERSE.get(rel["RelationType"])
-            end = by_guid.get(rel["RelatedPurposeUri"])
-            if not inverse or end is None or end["guid"] == start_guid:
-                continue
-            end_rels = end.setdefault("relations", [])
-            existing = [
-                r for r in end_rels if r.get("RelationType") == inverse and r.get("RelatedPurposeUri") == start_guid
-            ]
-            if mode == "add" and not existing:
-                end_rels.append(
-                    {
-                        "RelationType": inverse,
-                        "RelatedPurposeUri": start_guid,
-                        "RelatedPurposeName": start["name"],
-                    }
-                )
-            elif mode == "remove":
-                end["relations"] = [r for r in end_rels if r not in existing]
-                if not end["relations"]:
-                    end.pop("relations", None)
-
-
-def _update_purpose_relation_names(purposes: list[dict[str, Any]], guid: str, name: str) -> None:
-    for p in purposes:
-        for r in p.get("relations") or []:
-            if r.get("RelatedPurposeUri") == guid:
-                r["RelatedPurposeName"] = name
-
-
 @op("loin.add_purpose")
 def add_purpose(
     ctx: Ctx,
@@ -157,10 +66,10 @@ def add_purpose(
             entry[k] = val
     purposes.append(entry)
     if relations:
-        new_rels = _resolve_purpose_relations(purposes, relations)
+        new_rels = resolve_entry_relations(ctx, "purpose", relations)
         if new_rels:
             entry["relations"] = new_rels
-            _sync_purpose_inverse(purposes, entry, [], new_rels)
+            sync_entry_inverse(ctx, "purpose", entry, [], new_rels)
     return guid
 
 
@@ -193,14 +102,14 @@ def update_purpose(
                 entry.pop(k, None)
     if relations is not None:
         old_rels = list(entry.get("relations") or [])
-        new_rels = _resolve_purpose_relations(purposes, relations)
+        new_rels = resolve_entry_relations(ctx, "purpose", relations)
         if new_rels:
             entry["relations"] = new_rels
         else:
             entry.pop("relations", None)
-        _sync_purpose_inverse(purposes, entry, old_rels, new_rels)
+        sync_entry_inverse(ctx, "purpose", entry, old_rels, new_rels)
     if entry["name"] != old_name:
-        _update_purpose_relation_names(purposes, guid, entry["name"])
+        update_cross_relation_names(ctx, guid, entry["name"])
 
 
 @op("loin.add_milestone")
@@ -217,7 +126,7 @@ def rename(ctx: Ctx, kind: str, guid: str, name: str) -> None:
     new_name = _name(name)
     _find(state[_kind(kind)], guid)["name"] = new_name
     if kind == "purpose":
-        _update_purpose_relation_names(state["purposes"], guid, new_name)
+        update_cross_relation_names(ctx, guid, new_name)
 
 
 @op("loin.set_milestone_date")
@@ -233,11 +142,7 @@ def remove(ctx: Ctx, kind: str, guid: str) -> None:
         raise OpError("At least one entry is required")
     state[key] = [x for x in state[key] if x["guid"] != guid]
     if kind == "purpose":
-        for p in state["purposes"]:
-            if p.get("relations"):
-                p["relations"] = [r for r in p["relations"] if r.get("RelatedPurposeUri") != guid]
-                if not p["relations"]:
-                    p.pop("relations", None)
+        remove_dangling_cross_relations(ctx, guid)
     if state.get("matrix") is not None:
         valid = set(L.all_spec_keys(state))
         state["matrix"] = [k for k in state["matrix"] if k in valid]

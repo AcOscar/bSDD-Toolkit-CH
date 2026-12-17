@@ -7,15 +7,15 @@ import { useTranslation } from "react-i18next";
 import { EDGE_STYLE, type EdgeKind } from "../graph/model";
 import { CLASS_RELATION_TYPES, PROPERTY_RELATION_TYPES, PURPOSE_RELATION_TYPES, internalCode, isUri } from "../model";
 import { notifyOk } from "../notify";
-import { openClass, openProperty, openPurpose } from "../state/nav";
+import { openClass, openProcess, openProperty, openPurpose } from "../state/nav";
 import { useProject } from "../state/project";
 import { storageGet, storageSet, useSettings } from "../state/settings";
-import type { ClassRelation, PropertyRelation, PurposeRelation } from "../types";
+import type { ClassRelation, ProcessRelation, PropertyRelation, PurposeRelation } from "../types";
 import { Toggle } from "./Toggle";
 import { editClassPopup, editPropertyPopup, useClicks } from "./popupEdit";
 
-type RelationKind = "class" | "property" | "purpose";
-type AnyRelation = ClassRelation | PropertyRelation | PurposeRelation;
+type RelationKind = "class" | "property" | "purpose" | "process";
+type AnyRelation = ClassRelation | PropertyRelation | PurposeRelation | ProcessRelation;
 type Status = "internal" | "external" | "unknown";
 
 export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind: RelationKind; relations: AnyRelation[]; onChange: (r: AnyRelation[]) => void; selfCode?: string }) {
@@ -36,11 +36,14 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   const [dragOver, setDragOver] = useState<number | null>(null);
   const d = doc?.dictionary;
   const purposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
+  const processes = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
   const purposesByGuid = useMemo(() => new Map(purposes.map((p) => [p.guid, p])), [purposes]);
-  const useOwnUri = !!d?.UseOwnUri && kind !== "purpose";
+  const processesByGuid = useMemo(() => new Map(processes.map((p) => [p.guid, p])), [processes]);
+  const isCross = kind === "purpose" || kind === "process";
+  const useOwnUri = !!d?.UseOwnUri && !isCross;
   const types = kind === "class" ? CLASS_RELATION_TYPES : kind === "property" ? PROPERTY_RELATION_TYPES : PURPOSE_RELATION_TYPES;
-  const uriKey = kind === "class" ? "RelatedClassUri" : kind === "property" ? "RelatedPropertyUri" : "RelatedPurposeUri";
-  const nameKey = kind === "class" ? "RelatedClassName" : kind === "property" ? "RelatedPropertyName" : "RelatedPurposeName";
+  const uriKey = kind === "class" ? "RelatedClassUri" : kind === "property" ? "RelatedPropertyUri" : kind === "purpose" ? "RelatedPurposeUri" : "RelatedProcessUri";
+  const nameKey = kind === "class" ? "RelatedClassName" : kind === "property" ? "RelatedPropertyName" : kind === "purpose" ? "RelatedPurposeName" : "RelatedProcessName";
   const ikind = kind === "class" ? "class" : "prop";
 
   const options = useMemo(() => {
@@ -50,21 +53,29 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         .filter((c) => c.Code !== selfCode && (type !== "HasMaterial" || c.ClassType === "Material"))
         .map((c) => ({ value: c.Code, label: `${c.Name} (${c.Code})` }));
     }
-    if (kind === "purpose") {
-      return purposes
+    if (isCross) {
+      const purposeOpts = purposes
         .filter((p) => p.guid !== selfCode)
-        .map((p) => ({ value: p.guid, label: `${p.name} (${p.guid.slice(0, 8)})` }));
+        .map((p) => ({ value: p.guid, label: `${t("Use Case")}: ${p.name} (${p.guid.slice(0, 8)})` }));
+      const processOpts = processes
+        .filter((p) => p.guid !== selfCode)
+        .map((p) => ({ value: p.guid, label: `${t("Process")}: ${p.name} (${p.guid.slice(0, 8)})` }));
+      return kind === "process" ? [...purposeOpts, ...processOpts] : [...purposeOpts, ...processOpts];
     }
     return (d.Properties ?? []).filter((p) => p.Code !== selfCode).map((p) => ({ value: p.Code, label: `${p.Name} (${p.Code})` }));
-  }, [d, kind, type, selfCode, purposes]);
+  }, [d, kind, isCross, type, selfCode, purposes, processes, t]);
 
   /** Resolve a code/GUID or URI: internal item, external URI or unknown. */
-  const resolve = (ref: string): { status: Status; code?: string } => {
+  const resolve = (ref: string): { status: Status; code?: string; targetKind?: "purpose" | "process" } => {
     if (!ref || !d) return { status: "unknown" };
-    if (kind === "purpose") {
-      if (purposesByGuid.has(ref)) return { status: "internal", code: ref };
-      const byName = purposes.find((p) => p.name.toLowerCase() === ref.toLowerCase());
-      if (byName) return { status: "internal", code: byName.guid };
+    if (isCross) {
+      if (purposesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "purpose" };
+      if (processesByGuid.has(ref)) return { status: "internal", code: ref, targetKind: "process" };
+      const low = ref.toLowerCase();
+      const byPurposeName = purposes.find((p) => p.name.toLowerCase() === low);
+      if (byPurposeName) return { status: "internal", code: byPurposeName.guid, targetKind: "purpose" };
+      const byProcessName = processes.find((p) => p.name.toLowerCase() === low);
+      if (byProcessName) return { status: "internal", code: byProcessName.guid, targetKind: "process" };
       if (isUri(ref)) return { status: "external" };
       return { status: "unknown" };
     }
@@ -77,10 +88,13 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     }
     return { status: "unknown" };
   };
-  const nameOf = (r: any, code?: string) => {
+  const nameOf = (r: any, code?: string, targetKind?: "purpose" | "process") => {
     if (code) {
       if (kind === "class") return idx.classes.get(code)?.Name ?? code;
-      if (kind === "purpose") return purposesByGuid.get(code)?.name ?? code;
+      if (isCross) {
+        if (targetKind === "process" || processesByGuid.has(code)) return processesByGuid.get(code)?.name ?? code;
+        return purposesByGuid.get(code)?.name ?? code;
+      }
       return idx.properties.get(code)?.Name ?? code;
     }
     const uri: string = r[uriKey] ?? "";
@@ -89,7 +103,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
   // the option label was picked from the autocomplete → take the code/GUID
   const rawTarget = options.find((o) => o.label === target)?.value ?? target.trim();
   const targetResolved = resolve(rawTarget);
-  const targetRef = kind === "purpose" && targetResolved.code ? targetResolved.code : rawTarget;
+  const targetRef = isCross && targetResolved.code ? targetResolved.code : rawTarget;
   const targetStatus = targetResolved.status;
   const targetValid = !!targetRef && targetStatus !== "unknown" && targetRef !== selfCode;
 
@@ -100,7 +114,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         return { r, ref, ...resolve(ref) };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [relations, idx, d, allowUnknown],
+    [relations, idx, d, allowUnknown, purposes, processes],
   );
   const problems = useMemo(() => {
     const seen = new Map<string, number>();
@@ -123,15 +137,16 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, filter]);
 
-  const make = (relType: string, ref: string, extra?: { fraction?: number | null; owned?: string }) => {
+  const make = (relType: string, ref: string, extra?: { fraction?: number | null; owned?: string; targetKind?: "purpose" | "process" }) => {
     const rel: any = { RelationType: relType, [uriKey]: ref };
     if (kind === "class" && relType === "HasMaterial" && extra?.fraction != null) rel.Fraction = extra.fraction;
+    if (isCross && extra?.targetKind) rel.RelatedTargetKind = extra.targetKind;
     if (extra?.owned) rel.OwnedUri = extra.owned;
     return rel as AnyRelation;
   };
   const add = () => {
     if (!targetValid) return;
-    onChange([...relations, make(type, targetRef, { fraction, owned: useOwnUri ? owned : undefined })]);
+    onChange([...relations, make(type, targetRef, { fraction, owned: useOwnUri ? owned : undefined, targetKind: targetResolved.targetKind })]);
     setTarget("");
     setFraction(null);
     setOwned("");
@@ -179,7 +194,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
         continue;
       }
       existing.add(key);
-      next.push(make(relType, kind === "purpose" && res.code ? res.code : ref));
+      next.push(make(relType, isCross && res.code ? res.code : ref, { targetKind: res.targetKind }));
     }
     onChange(next);
     return { added: next.length - relations.length, skipped };
@@ -222,8 +237,8 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
           placeholder={
             kind === "class"
               ? t("Target class: name, code or URI…")
-              : kind === "purpose"
-                ? t("Target use case: name, GUID or URI…")
+              : isCross
+                ? t("Target use case or process: name, GUID or URI…")
                 : t("Target property: name, code or URI…")
           }
           style={{ flex: "1 1 240px" }}
@@ -291,7 +306,7 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {visible.map(({ r, ref, status, code, i }) => {
+            {visible.map(({ r, ref, status, code, targetKind, i }) => {
               const err = problems[i];
               const rel = r as any;
               return (
@@ -343,8 +358,15 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
                   <Table.Td>
                     <Group gap={6} wrap="nowrap" px={8} style={{ minWidth: 0 }}>
                       {status === "internal" && code ? (
-                        kind === "purpose" ? (
-                          <Anchor size="sm" truncate onClick={() => openPurpose(code)}>{nameOf(r, code)}</Anchor>
+                        isCross ? (
+                          <>
+                            <Badge size="xs" variant="light" color={targetKind === "process" ? "teal" : "blue"} style={{ flex: "none" }}>
+                              {targetKind === "process" ? t("Process") : t("Use Case")}
+                            </Badge>
+                            <Anchor size="sm" truncate onClick={() => (targetKind === "process" ? openProcess(code) : openPurpose(code))}>
+                              {nameOf(r, code, targetKind)}
+                            </Anchor>
+                          </>
                         ) : (
                           <Anchor size="sm" truncate {...clicks(() => (kind === "class" ? openClass(code) : openProperty(code)), () => (kind === "class" ? editClassPopup(code) : editPropertyPopup(code)))}>{nameOf(r, code)}</Anchor>
                         )
@@ -405,9 +427,11 @@ export function RelationsEditor({ kind, relations, onChange, selfCode }: { kind:
             <Text size="xs" c="dimmed">
               {kind === "class"
                 ? t("Link this class to other classes of this or another bSDD dictionary.")
-                : kind === "purpose"
-                  ? t("Link this use case to other use cases or external references.")
-                  : t("Link this property to other properties of this or another bSDD dictionary.")}
+                : kind === "process"
+                  ? t("Link this process to use cases, other processes or external references.")
+                  : kind === "purpose"
+                    ? t("Link this use case to other use cases, processes or external references.")
+                    : t("Link this property to other properties of this or another bSDD dictionary.")}
             </Text>
           </Stack>
         )}
@@ -443,7 +467,7 @@ function PasteDialog(props: {
       <Stack gap="xs">
         <Select label={t("Relation")} data={props.types} value={type} onChange={(v) => setType(v ?? type)} allowDeselect={false} renderOption={props.renderType} comboboxProps={{ zIndex: 500 }} />
         <Textarea
-          label={props.kind === "class" ? t("Target classes") : props.kind === "purpose" ? t("Target use cases") : t("Target properties")}
+          label={props.kind === "class" ? t("Target classes") : props.kind === "process" ? t("Target use cases or processes") : props.kind === "purpose" ? t("Target use cases or processes") : t("Target properties")}
           description={t("One code or bSDD URI per line. Unknown, duplicate and self references are skipped.")}
           autosize
           minRows={6}

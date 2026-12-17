@@ -824,7 +824,19 @@
  "Interfaces": "Schnittstellen",
  "Normative basis": "Normative Grundlagen",
  "Target use case: name, GUID or URI…": "Ziel-Anwendungsfall: Name, GUID oder URI…",
+ "Target use case or process: name, GUID or URI…": "Ziel-Anwendungsfall oder Prozess: Name, GUID oder URI…",
  "Link this use case to other use cases or external references.": "Diesen Anwendungsfall mit anderen Anwendungsfällen oder externen Referenzen verknüpfen.",
+ "Link this use case to other use cases, processes or external references.": "Diesen Anwendungsfall mit anderen Anwendungsfällen, Prozessen oder externen Referenzen verknüpfen.",
+ "Link this process to use cases, other processes or external references.": "Diesen Prozess mit Anwendungsfällen, anderen Prozessen oder externen Referenzen verknüpfen.",
  "Target use cases": "Ziel-Anwendungsfälle",
- "Edit Use Case: {{name}}": "Anwendungsfall bearbeiten: {{name}}"
+ "Target use cases or processes": "Ziel-Anwendungsfälle oder Prozesse",
+ "Edit Use Case: {{name}}": "Anwendungsfall bearbeiten: {{name}}",
+ "Process": "Prozess",
+ "Processes": "Prozesse",
+ "New Process": "Neuer Prozess",
+ "No Processes": "Keine Prozesse",
+ "Edit Process: {{name}}": "Prozess bearbeiten: {{name}}",
+ "Processes describe workflows and can be linked to use cases and other processes. Select a process on the left to edit it.": "Prozesse beschreiben Abläufe und lassen sich mit Anwendungsfällen und anderen Prozessen verknüpfen. Links einen Prozess auswählen, um ihn zu bearbeiten.",
+ "This process does not exist (anymore).": "Dieser Prozess existiert nicht (mehr).",
+ "Delete process '{{name}}'?": "Prozess „{{name}}“ löschen?"
 }

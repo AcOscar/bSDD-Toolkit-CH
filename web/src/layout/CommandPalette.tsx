@@ -10,6 +10,7 @@ import {
   IconList,
   IconListCheck,
   IconPlus,
+  IconRoute2,
   IconSearch,
   IconShare,
   IconStack2,
@@ -21,14 +22,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { rowScore } from "../fuzzy";
 import { GOP, MATERIAL } from "../model";
-import { go, openClass, openProperty, openPurpose } from "../state/nav";
+import { go, openClass, openProcess, openProperty, openPurpose } from "../state/nav";
 import { useProject } from "../state/project";
 import { openUi, useUi } from "../state/ui";
 import { useReadOnly } from "../state/readonly";
 
 interface Item {
   key: string;
-  kind: "action" | "class" | "group" | "property" | "purpose";
+  kind: "action" | "class" | "group" | "property" | "purpose" | "process";
   label: string;
   sub?: string;
   cells: string[];
@@ -65,6 +66,7 @@ export function CommandPalette() {
       a("go-materials", t("Materials"), <IconBox size={16} />, () => go("materials")),
       a("go-properties", t("Properties"), <IconList size={16} />, () => go("properties")),
       a("go-purposes", t("Use Cases"), <IconTargetArrow size={16} />, () => go("purposes")),
+      a("go-processes", t("Processes"), <IconRoute2 size={16} />, () => go("processes")),
       a("go-loin", t("Level of Information Need"), <IconListCheck size={16} />, () => go("loin")),
       a("go-graph", t("Graph viewer"), <IconChartDots3 size={16} />, () => go("graph")),
       a("go-export", t("Export"), <IconFileExport size={16} />, () => go("export")),
@@ -72,6 +74,7 @@ export function CommandPalette() {
       a("new-material", t("New material"), <IconPlus size={16} />, () => openUi({ classEditor: { parentCode: null, classType: MATERIAL } })),
       a("new-property", t("New property"), <IconPlus size={16} />, () => openUi({ propertyEditor: {} })),
       a("new-purpose", t("New Use Case"), <IconPlus size={16} />, () => openUi({ purposeEditor: { onCreated: (g) => go("purposes", g) } })),
+      a("new-process", t("New Process"), <IconPlus size={16} />, () => openUi({ processEditor: { onCreated: (g) => go("processes", g) } })),
       a("shell", t("Python shell"), <IconTerminal2 size={16} />, () => openUi({ shell: !useUi.getState().shell })),
       a("share", t("Share"), <IconShare size={16} />, () => openUi({ share: true })),
     ].filter((x) => !ro || !x.key.startsWith("new-"));
@@ -99,6 +102,9 @@ export function CommandPalette() {
     for (const u of doc.extras.loin?.purposes ?? []) {
       out.push({ key: `u:${u.guid}`, kind: "purpose", label: u.name, sub: u.description ?? undefined, cells: [u.name, u.description ?? "", u.guid], icon: <IconTargetArrow size={16} />, run: () => openPurpose(u.guid) });
     }
+    for (const pr of doc.extras.processes ?? []) {
+      out.push({ key: `pr:${pr.guid}`, kind: "process", label: pr.name, sub: pr.description ?? undefined, cells: [pr.name, pr.description ?? "", pr.guid], icon: <IconRoute2 size={16} />, run: () => openProcess(pr.guid) });
+    }
     return out;
   }, [doc]);
 
@@ -122,7 +128,7 @@ export function CommandPalette() {
     close();
     it.run();
   };
-  const kindLabel: Record<Item["kind"], string> = { action: t("Action"), class: t("Class"), group: t("Group of properties"), property: t("Property"), purpose: t("Use Case") };
+  const kindLabel: Record<Item["kind"], string> = { action: t("Action"), class: t("Class"), group: t("Group of properties"), property: t("Property"), purpose: t("Use Case"), process: t("Process") };
 
   return (
     <Modal opened onClose={close} withCloseButton={false} size="lg" padding={0} yOffset="10vh" zIndex={500}>

@@ -27,6 +27,15 @@ export interface PurposeRelation {
   RelationType: string;
   RelatedPurposeUri: string;
   RelatedPurposeName?: string;
+  RelatedTargetKind?: "purpose" | "process";
+  OwnedUri?: string;
+}
+
+export interface ProcessRelation {
+  RelationType: string;
+  RelatedProcessUri: string;
+  RelatedProcessName?: string;
+  RelatedTargetKind?: "purpose" | "process";
   OwnedUri?: string;
 }
 
@@ -113,6 +122,22 @@ export interface LoinEntry {
   date?: string | null;
 }
 
+export interface ProcessEntry {
+  guid: string;
+  name: string;
+  description?: string | null;
+  process_owner?: string | null;
+  data_owner?: string | null;
+  trigger?: string | null;
+  target_benefit?: string | null;
+  short_process?: string | null;
+  waveware_modules?: string | null;
+  operational_data_maintenance?: string | null;
+  interfaces?: string | null;
+  normative_basis?: string | null;
+  relations?: ProcessRelation[];
+}
+
 export interface LoinActor {
   guid?: string;
   role?: string | null;
@@ -143,6 +168,7 @@ export interface LoinState {
 export interface Extras {
   temporary_psets: Record<string, string[]>;
   loin: LoinState;
+  processes?: ProcessEntry[];
   export_settings: Record<string, any>;
   /** every child class has all class properties of its parent */
   strict_inheritance?: boolean;

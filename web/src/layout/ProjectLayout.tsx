@@ -43,6 +43,7 @@ import {
   IconList,
   IconListCheck,
   IconMoon,
+  IconRoute2,
   IconSearch,
   IconSettings,
   IconHelp,
@@ -67,6 +68,7 @@ import { ExportDialog } from "../components/ExportDialog";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { PropertyEditor } from "../components/PropertyEditor";
 import { PurposeEditor } from "../components/PurposeEditor";
+import { ProcessEditor } from "../components/ProcessEditor";
 import { SearchDialog } from "../components/SearchDialog";
 import { SettingsDialog } from "../components/SettingsDialog";
 import { LegalLinks } from "../pages/Legal";
@@ -236,6 +238,7 @@ export function ProjectLayout({ base = "/p" }: { base?: "/p" | "/v" } = {}) {
       <ClassPropertyEditor />
       <PropertyEditor />
       <PurposeEditor />
+      <ProcessEditor />
       <DictionaryEditor />
       <ExportDialog />
       <SearchDialog />
@@ -359,6 +362,7 @@ function Navigation({ collapsed, onToggle, onDownload }: { collapsed: boolean; o
   const projectId = useProject((s) => s.projectId);
   const d = useProject((s) => s.doc!.dictionary);
   const purposes = useProject((s) => s.doc!.extras.loin?.purposes ?? []);
+  const processes = useProject((s) => s.doc!.extras.processes ?? []);
   const shell = useUi((s) => s.shell);
   const classes = d.Classes ?? [];
   const nGop = classes.filter((c) => c.ClassType === GOP).length;
@@ -374,6 +378,7 @@ function Navigation({ collapsed, onToggle, onDownload }: { collapsed: boolean; o
     { key: "materials", label: t("Materials"), icon: <IconBox size={18} />, count: nMaterial },
     { key: "properties", label: t("Properties"), icon: <IconList size={18} />, count: (d.Properties ?? []).length },
     { key: "purposes", label: t("Use Cases"), icon: <IconTargetArrow size={18} />, count: purposes.length },
+    { key: "processes", label: t("Processes"), icon: <IconRoute2 size={18} />, count: processes.length },
     { key: "loin", label: t("Information need (LOIN)"), icon: <IconListCheck size={18} /> },
     { key: "graph", label: t("Graph viewer"), icon: <IconChartDots3 size={18} /> },
     { key: "export", label: t("Export"), icon: <IconFileExport size={18} /> },

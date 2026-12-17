@@ -27,6 +27,8 @@ class Extras(BaseModel):
     temporary_psets: dict[str, list[str]] = Field(default_factory=dict)
     #: Level of Information Need state (see services.loin)
     loin: dict[str, Any] = Field(default_factory=dict)
+    #: Standalone processes (not part of LOIN)
+    processes: list[dict[str, Any]] = Field(default_factory=list)
     #: remembered settings of export dialogs, keyed by exporter name
     export_settings: dict[str, Any] = Field(default_factory=dict)
     #: every child class has all class properties of its parent (see ops.inheritance)
@@ -97,4 +99,5 @@ from . import class_properties as _class_properties  # noqa: E402,F401
 from . import dictionary as _dictionary  # noqa: E402,F401
 from . import properties as _properties  # noqa: E402,F401
 from . import loin as _loin  # noqa: E402,F401
+from . import processes as _processes  # noqa: E402,F401
 from . import inheritance as _inheritance  # noqa: E402,F401
