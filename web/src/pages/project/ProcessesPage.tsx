@@ -60,7 +60,7 @@ function ProcessList({ current }: { current: string | null }) {
     const f = filter.trim().toLowerCase();
     if (!f) return allProcesses;
     return allProcesses.filter((p) =>
-      [p.name, p.guid, p.description, p.process_owner, p.data_owner, p.waveware_modules]
+      [p.name, p.guid, p.aris_process, p.description, p.short_process]
         .some((v) => (v ?? "").toLowerCase().includes(f)),
     );
   }, [allProcesses, filter]);
@@ -138,10 +138,10 @@ function ProcessList({ current }: { current: string | null }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Text size="sm" truncate>{p.name}</Text>
                 <Text size="xs" c="dimmed" truncate>
-                  {p.description
-                    ? p.description
-                    : p.process_owner
-                      ? p.process_owner
+                  {p.aris_process
+                    ? p.aris_process
+                    : p.description
+                      ? p.description
                       : t("{{n}} relations", { n: nRels })}
                 </Text>
               </div>
@@ -213,7 +213,7 @@ function ProcessDetail({ guid }: { guid: string }) {
               <Title order={3} style={{ wordBreak: "break-word" }}>{process.name}</Title>
               <Badge variant="light">{t("Demand")}: {demandCount}</Badge>
               <Badge variant="outline" color="gray">{t("{{n}} relations", { n: (process.relations ?? []).length })}</Badge>
-              {process.waveware_modules && <Badge variant="light" color="teal">{process.waveware_modules}</Badge>}
+              {process.aris_process && <Badge variant="light" color="teal">{process.aris_process}</Badge>}
             </Group>
             <Text size="sm" c="dimmed" className="mono">{process.guid}</Text>
             {process.description && <Text size="sm" mt={4} lineClamp={2} maw={900}>{process.description}</Text>}

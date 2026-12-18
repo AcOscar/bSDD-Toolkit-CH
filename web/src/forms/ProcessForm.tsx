@@ -11,9 +11,16 @@ import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
 import type { Dictionary, DocumentEntry, ProcessEntry, ProcessRelation } from "../types";
 import { documentFullLabel } from "./DocumentForm";
-import { PURPOSE_FIELDS, type PurposeFormState } from "./PurposeForm";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
+export const PROCESS_FIELDS = [
+  "name",
+  "aris_process",
+  "description",
+  "short_process",
+] as const;
+
+export type ProcessFormState = Record<(typeof PROCESS_FIELDS)[number], string>;
 export type ProcessSection = "general" | "demand" | "documents" | "relations";
 
 /** True if a process relation points to a Group of Properties or a ClassProperty (shown on "Bedarf"). */
@@ -44,9 +51,9 @@ export interface ProcessFormProps {
   onCancel?: () => void;
 }
 
-function initial(p: ProcessEntry | undefined): { form: PurposeFormState; relations: ProcessRelation[] } {
-  const form = {} as PurposeFormState;
-  for (const k of PURPOSE_FIELDS) form[k] = (p?.[k] as string | null | undefined) ?? "";
+function initial(p: ProcessEntry | undefined): { form: ProcessFormState; relations: ProcessRelation[] } {
+  const form = {} as ProcessFormState;
+  for (const k of PROCESS_FIELDS) form[k] = (p?.[k] as string | null | undefined) ?? "";
   return { form, relations: p?.relations ?? [] };
 }
 
@@ -55,7 +62,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
   const readOnly = useReadOnly();
   const doc = useProject((s) => s.doc);
   const existing = guid ? (doc?.extras.processes ?? []).find((x) => x.guid === guid) : undefined;
-  const [form, setForm] = useState<PurposeFormState>(() => initial(existing).form);
+  const [form, setForm] = useState<ProcessFormState>(() => initial(existing).form);
   const [relations, setRelations] = useState<ProcessRelation[]>(() => initial(existing).relations);
   const [base, setBase] = useState(() => initial(existing));
   const [busy, setBusy] = useState(false);
@@ -81,7 +88,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
       reset();
     } else if (existing) {
       const next = initial(existing);
-      setForm((f) => mergeRemote(f, base.form, next.form) as PurposeFormState);
+      setForm((f) => mergeRemote(f, base.form, next.form) as ProcessFormState);
       setRelations((r) => (same(r, base.relations) ? next.relations : r));
       setBase(next);
     }
@@ -129,7 +136,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
 
   if (!doc) return null;
 
-  const setField = (k: keyof PurposeFormState, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const setField = (k: keyof ProcessFormState, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const nameEmpty = !form.name.trim();
   const nameError = nameEmpty ? (touched || !!existing) && t("Name must not be empty") : false;
   const invalid = nameEmpty;
@@ -140,8 +147,8 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
       return;
     }
     setBusy(true);
-    const cleaned = {} as PurposeFormState;
-    for (const k of PURPOSE_FIELDS) cleaned[k] = form[k].trim();
+    const cleaned = {} as ProcessFormState;
+    for (const k of PROCESS_FIELDS) cleaned[k] = form[k].trim();
     let ok: string | undefined;
     if (existing) {
       ok = await attempt(() =>
@@ -185,6 +192,13 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
           />
         </Grid.Col>
         <Grid.Col span={12}>
+          <TextInput
+            label={t("ARIS process")}
+            value={form.aris_process}
+            onChange={(e) => setField("aris_process", e.currentTarget.value)}
+          />
+        </Grid.Col>
+        <Grid.Col span={12}>
           <Textarea
             label={t("Description")}
             value={form.description}
@@ -192,40 +206,6 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
             autosize
             minRows={2}
             maxRows={8}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            label={t("Process owner")}
-            value={form.process_owner}
-            onChange={(e) => setField("process_owner", e.currentTarget.value)}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            label={t("Data owner")}
-            value={form.data_owner}
-            onChange={(e) => setField("data_owner", e.currentTarget.value)}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <Textarea
-            label={t("Trigger")}
-            value={form.trigger}
-            onChange={(e) => setField("trigger", e.currentTarget.value)}
-            autosize
-            minRows={2}
-            maxRows={6}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <Textarea
-            label={t("Target benefit")}
-            value={form.target_benefit}
-            onChange={(e) => setField("target_benefit", e.currentTarget.value)}
-            autosize
-            minRows={2}
-            maxRows={6}
           />
         </Grid.Col>
         <Grid.Col span={12}>
@@ -236,43 +216,6 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
             autosize
             minRows={3}
             maxRows={10}
-          />
-        </Grid.Col>
-        <Grid.Col span={12}>
-          <TextInput
-            label={t("Modules in Waveware (codes per use case overview)")}
-            value={form.waveware_modules}
-            onChange={(e) => setField("waveware_modules", e.currentTarget.value)}
-          />
-        </Grid.Col>
-        <Grid.Col span={12}>
-          <Textarea
-            label={t("Operational data maintenance")}
-            value={form.operational_data_maintenance}
-            onChange={(e) => setField("operational_data_maintenance", e.currentTarget.value)}
-            autosize
-            minRows={2}
-            maxRows={6}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <Textarea
-            label={t("Interfaces")}
-            value={form.interfaces}
-            onChange={(e) => setField("interfaces", e.currentTarget.value)}
-            autosize
-            minRows={2}
-            maxRows={6}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <Textarea
-            label={t("Normative basis")}
-            value={form.normative_basis}
-            onChange={(e) => setField("normative_basis", e.currentTarget.value)}
-            autosize
-            minRows={2}
-            maxRows={6}
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>

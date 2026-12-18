@@ -23,6 +23,12 @@ ENTRY_TEXT_FIELDS = (
     "normative_basis",
 )
 
+PROCESS_TEXT_FIELDS = (
+    "description",
+    "short_process",
+    "aris_process",
+)
+
 ENTRY_RELATION_TYPES = {
     "HasReference",
     "IsEqualTo",
@@ -252,7 +258,7 @@ def add_process(
     fields = dict(data or {})
     if description is not None and "description" not in fields:
         fields["description"] = description
-    for k in ENTRY_TEXT_FIELDS:
+    for k in PROCESS_TEXT_FIELDS:
         val = (fields.get(k) or "").strip() if isinstance(fields.get(k), str) else ""
         if val:
             entry[k] = val
@@ -283,7 +289,7 @@ def update_process(
         entry["name"] = _name(fields["name"])
     if description is not None and "description" not in fields:
         fields["description"] = description
-    for k in ENTRY_TEXT_FIELDS:
+    for k in PROCESS_TEXT_FIELDS:
         if k in fields:
             val = (fields[k] or "").strip() if isinstance(fields[k], str) else ""
             if val:

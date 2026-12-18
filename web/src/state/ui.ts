@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { create } from "zustand";
 
-export type ExportKind = "excel" | "ids" | "iso23386" | "iso7817" | "revit-psets" | "revit-shared";
+export type ExportKind = "excel" | "use-cases" | "processes" | "ids" | "iso23386" | "iso7817" | "revit-psets" | "revit-shared";
 
 export interface ClassEditorTarget {
   code?: string; // edit an existing class

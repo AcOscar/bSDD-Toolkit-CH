@@ -128,16 +128,14 @@ export interface ProcessEntry {
   guid: string;
   name: string;
   description?: string | null;
-  process_owner?: string | null;
-  data_owner?: string | null;
-  trigger?: string | null;
-  target_benefit?: string | null;
   short_process?: string | null;
-  waveware_modules?: string | null;
-  operational_data_maintenance?: string | null;
-  interfaces?: string | null;
-  normative_basis?: string | null;
+  aris_process?: string | null;
   relations?: ProcessRelation[];
+}
+
+export interface Bwd16Category {
+  code: string;
+  label: string;
 }
 
 export interface DocumentEntry {
@@ -184,6 +182,8 @@ export interface Extras {
   loin: LoinState;
   processes?: ProcessEntry[];
   documents?: DocumentEntry[];
+  bwd16_categories?: Bwd16Category[];
+  bwd16_subcategories?: Bwd16Category[];
   export_settings: Record<string, any>;
   /** every child class has all class properties of its parent */
   strict_inheritance?: boolean;

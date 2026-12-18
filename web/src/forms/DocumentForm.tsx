@@ -1,6 +1,15 @@
 import { Button, Grid, Group, TextInput, Textarea } from "@mantine/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  dtcCategoryText,
+  dtcCode1,
+  dtcCode3,
+  dtcHasValidFirstLetter,
+  dtcSubcategoryText,
+  effectiveBwd16Categories,
+  effectiveBwd16Subcategories,
+} from "../bwd16";
 import { attempt } from "../notify";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
@@ -79,12 +88,28 @@ export function DocumentForm({ guid, inline, onDone, onCancel }: DocumentFormPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guid, remoteKey]);
 
+  const categories = useMemo(() => effectiveBwd16Categories(doc?.extras.bwd16_categories), [doc?.extras.bwd16_categories]);
+  const subcategories = useMemo(
+    () => effectiveBwd16Subcategories(doc?.extras.bwd16_subcategories),
+    [doc?.extras.bwd16_subcategories],
+  );
+  const code1 = dtcCode1(form.dtc);
+  const code3 = dtcCode3(form.dtc);
+  const bwd16Text = dtcCategoryText(form.dtc, categories);
+  const bwd16SubText = dtcSubcategoryText(form.dtc, subcategories);
+
   if (!doc) return null;
 
   const setField = (k: keyof DocumentFormState, v: string) => setForm((f) => ({ ...f, [k]: v }));
-  const emptyRequired = !form.dokumentart.trim() && !form.dtc.trim();
-  const artError = emptyRequired ? (touched || !!existing) && t("Document type or DTC must not be empty") : false;
-  const invalid = emptyRequired;
+  const dtcTrim = form.dtc.trim();
+  const dtcEmpty = !dtcTrim;
+  const dtcBadLetter = !dtcEmpty && !dtcHasValidFirstLetter(dtcTrim);
+  const dtcError = dtcEmpty
+    ? (touched || !!existing) && t("DTC must not be empty")
+    : dtcBadLetter
+      ? t("The first character of DTC must be a letter")
+      : false;
+  const invalid = dtcEmpty || dtcBadLetter;
 
   const save = async () => {
     if (invalid) {
@@ -115,6 +140,42 @@ export function DocumentForm({ guid, inline, onDone, onCancel }: DocumentFormPro
     <form onSubmit={(e) => { e.preventDefault(); if (!readOnly) void save(); }}>
       <fieldset disabled={readOnly} className="ro-fieldset">
         <Grid>
+          <Grid.Col span={{ base: 4, sm: 2 }}>
+            <TextInput
+              label={t("BWD16 (1)")}
+              classNames={{ input: "mono" }}
+              value={code1}
+              readOnly
+              variant="filled"
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 8, sm: 10 }}>
+            <TextInput
+              label={t("BWD16 category")}
+              value={bwd16Text}
+              placeholder={code1 ? t("Not defined in BWD16 table") : ""}
+              readOnly
+              variant="filled"
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 4, sm: 2 }}>
+            <TextInput
+              label={t("BWD16 (3)")}
+              classNames={{ input: "mono" }}
+              value={code3}
+              readOnly
+              variant="filled"
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 8, sm: 10 }}>
+            <TextInput
+              label={t("BWD16 classification")}
+              value={bwd16SubText}
+              placeholder={code3.length === 3 ? t("Not defined in BWD16 table") : ""}
+              readOnly
+              variant="filled"
+            />
+          </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 4 }}>
             <TextInput
               label="DTC"
@@ -122,7 +183,9 @@ export function DocumentForm({ guid, inline, onDone, onCancel }: DocumentFormPro
               value={form.dtc}
               onChange={(e) => setField("dtc", e.currentTarget.value)}
               onBlur={() => setTouched(true)}
+              error={dtcError || undefined}
               data-autofocus={!inline || undefined}
+              required
             />
           </Grid.Col>
           <Grid.Col span={{ base: 12, sm: 8 }}>
@@ -130,9 +193,6 @@ export function DocumentForm({ guid, inline, onDone, onCancel }: DocumentFormPro
               label={t("Document type")}
               value={form.dokumentart}
               onChange={(e) => setField("dokumentart", e.currentTarget.value)}
-              onBlur={() => setTouched(true)}
-              error={artError || undefined}
-              required
             />
           </Grid.Col>
           <Grid.Col span={12}>

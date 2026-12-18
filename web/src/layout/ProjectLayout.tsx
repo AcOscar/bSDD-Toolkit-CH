@@ -346,7 +346,7 @@ function Header({ mobileOpen, toggleMobile }: { mobileOpen: boolean; toggleMobil
           <Menu.Item leftSection={scheme === "dark" ? <IconSun size={14} /> : <IconMoon size={14} />} onClick={() => setSettings({ theme: scheme === "dark" ? "light" : "dark" })}>
             {scheme === "dark" ? t("Light") : t("Dark")}
           </Menu.Item>
-          <Menu.Item leftSection={<IconSettings size={14} />} onClick={() => openUi({ settings: true })}>{t("Settings")}</Menu.Item>
+          <Menu.Item leftSection={<IconSettings size={14} />} onClick={() => go("settings")}>{t("Settings")}</Menu.Item>
           <Menu.Item leftSection={<IconHelp size={14} />} onClick={() => useTour.getState().start(EDITOR_TOUR, editorTour(t))}>{t("Getting started")}</Menu.Item>
           <Menu.Divider />
           <div style={{ padding: "4px 8px" }}><LanguageSelect /></div>
@@ -439,6 +439,7 @@ function Navigation({ collapsed, onToggle, onDownload }: { collapsed: boolean; o
             <FileMenu download={download} duplicate={duplicate} onDownload={onDownload} />
           </Menu>
         )}
+        {link(t("Settings"), <IconSettings size={18} />, section === "settings", () => navigate(`${base}/settings`), undefined, "nav-settings")}
         {link(t("Start page"), <IconHome size={18} />, false, () => navigate("/"))}
         {link(collapsed ? t("Expand sidebar") : t("Collapse sidebar"), collapsed ? <IconChevronsRight size={18} /> : <IconChevronsLeft size={18} />, false, onToggle)}
         {!collapsed && (
@@ -480,7 +481,7 @@ function FileMenu({ download, duplicate, onDownload }: { download: (p: string) =
   return (
     <Menu.Dropdown>
       <Menu.Item leftSection={<IconDownload size={14} />} rightSection={<Text size="xs" c="dimmed">Ctrl+S</Text>} onClick={() => download("dictionary.json")}>{t("Save as bSDD JSON")}</Menu.Item>
-      <Menu.Item leftSection={<IconDownload size={14} />} onClick={() => download("project.json")}>{t("Save project file (incl. LOIN)")}</Menu.Item>
+      <Menu.Item leftSection={<IconDownload size={14} />} onClick={() => download("project.json")}>{t("Save project file (all data)")}</Menu.Item>
       <Menu.Item data-edit leftSection={<IconCopy size={14} />} onClick={duplicate}>{t("Duplicate dictionary")}</Menu.Item>
       <Menu.Item data-edit leftSection={<IconHistory size={14} />} onClick={() => openUi({ versions: true })}>{t("Version history")}</Menu.Item>
       <Menu.Item leftSection={<IconAdjustments size={14} />} onClick={() => openUi({ projectSettings: true })}>{t("Project settings")}</Menu.Item>

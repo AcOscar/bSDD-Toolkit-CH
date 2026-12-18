@@ -1,5 +1,23 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Alert, Badge, Button, Divider, Grid, Group, Modal, Radio, Select, Stack, TagsInput, Text, TextInput } from "@mantine/core";
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Checkbox,
+  Divider,
+  Grid,
+  Group,
+  Modal,
+  Paper,
+  Radio,
+  ScrollArea,
+  Select,
+  Stack,
+  TagsInput,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { Toggle } from "./Toggle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +32,8 @@ import { LoinMatrix } from "./LoinMatrix";
 
 const TITLES: Record<ExportKind, string> = {
   excel: "Export Excel",
+  "use-cases": "Export Use Cases",
+  processes: "Export Processes",
   ids: "Export IDS",
   iso23386: "Export ISO 23386",
   iso7817: "Export ISO 7817-3 (LOIN)",
@@ -34,18 +54,35 @@ export function ExportDialog() {
   const kind = useUi((s) => s.exportKind);
   const close = () => useUi.getState().set({ exportKind: null });
   const projectId = useProject((s) => s.projectId);
-  const loin = useProject((s) => s.doc?.extras.loin);
-  const language = useProject((s) => s.doc?.dictionary.LanguageIsoCode);
+  const doc = useProject((s) => s.doc);
+  const loin = doc?.extras.loin;
+  const purposes = useMemo(() => loin?.purposes ?? [], [loin?.purposes]);
+  const processes = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
+  const documents = useMemo(() => doc?.extras.documents ?? [], [doc?.extras.documents]);
+  const language = doc?.dictionary.LanguageIsoCode;
   const storeKey = `bsdd-export-${projectId}-${kind}`;
-  // selection shared by all exporters (when "Same selection in all exports" is on)
+  // selection shared by all dictionary exporters (when "Same selection in all exports" is on)
   const sharedKey = `bsdd-export-${projectId}-selection`;
   const sync = useSettings((s) => s.syncExportSelection);
   const loaded = useRef<string | null>(null);
   const [scope, setScope] = useState<"all" | "loin">("all");
   const [specs, setSpecs] = useState<string[]>([]);
+  const [entityScope, setEntityScope] = useState<"all" | "selected">("all");
+  const [selectedGuids, setSelectedGuids] = useState<string[]>([]);
   const [settings, setSettings] = useState<Record<string, any>>({});
   const [busy, setBusy] = useState(false);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+
+  const isEntityExport = kind === "use-cases" || kind === "processes";
+  const entityItems = useMemo(
+    () =>
+      kind === "use-cases"
+        ? purposes.map((u) => ({ guid: u.guid, name: u.name, sub: u.description || "" }))
+        : kind === "processes"
+          ? processes.map((p) => ({ guid: p.guid, name: p.name, sub: p.aris_process || p.description || "" }))
+          : [],
+    [kind, purposes, processes],
+  );
 
   // default selection: the combinations ticked in the purpose × milestone matrix
   const filled = useMemo(() => activeKeys(loin), [loin]);
@@ -53,6 +90,15 @@ export function ExportDialog() {
   useEffect(() => {
     if (!kind) return;
     const saved = storageGet<Record<string, any>>(storeKey, {});
+    if (kind === "use-cases" || kind === "processes") {
+      const validGuids = (kind === "use-cases" ? purposes : processes).map((x) => x.guid);
+      const savedGuids = Array.isArray(saved.guids) ? saved.guids.filter((g: string) => validGuids.includes(g)) : validGuids;
+      setEntityScope(saved.entityScope === "selected" ? "selected" : "all");
+      setSelectedGuids(savedGuids);
+      setSettings(saved.settings ?? {});
+      loaded.current = null;
+      return;
+    }
     const selection = (sync && storageGet<Record<string, any> | null>(sharedKey, null)) || saved;
     const initialScope = kind === "iso7817" ? "loin" : selection.scope ?? (filled.length ? "loin" : "all");
     const initialSpecs = selection.specs?.filter((k: string) => filled.includes(k)) ?? filled;
@@ -74,24 +120,37 @@ export function ExportDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind]);
 
-  // remember the selection right away (not only on export), shared with the other exporters
+  // remember the selection right away (not only on export), shared with the other dictionary exporters
   useEffect(() => {
+    if (isEntityExport) return;
     const current = JSON.stringify([scope, specs]);
     if (!kind || loaded.current === null || current === loaded.current) return; // nothing changed by the user
     loaded.current = current;
     storageSet(storeKey, { ...storageGet<Record<string, any>>(storeKey, {}), ...(kind === "iso7817" ? {} : { scope }), specs });
     if (sync) storageSet(sharedKey, { ...storageGet<Record<string, any>>(sharedKey, {}), ...(kind === "iso7817" ? {} : { scope }), specs });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope, specs]);
+  }, [scope, specs, isEntityExport]);
 
   if (!kind || !projectId) return null;
+
+  const resolvedLang = settings.lang ?? (language?.startsWith("de") ? "de" : "en");
+  const entityFormat: "xlsx" | "json" = settings.format === "json" ? "json" : "xlsx";
 
   const run = async () => {
     setBusy(true);
     try {
-      const body = { specs: scope === "all" ? null : specs.filter((k) => filled.includes(k)), settings, lang: settings.lang ?? (language?.startsWith("de") ? "de" : "en") };
-      storageSet(storeKey, { scope, specs, settings });
-      if (sync) storageSet(sharedKey, { ...storageGet<Record<string, any>>(sharedKey, {}), ...(kind === "iso7817" ? {} : { scope }), specs });
+      let body: Record<string, any>;
+      if (isEntityExport) {
+        const validGuids = entityItems.map((x) => x.guid);
+        const guids = entityScope === "all" ? null : selectedGuids.filter((g) => validGuids.includes(g));
+        const nextSettings = { ...settings, format: entityFormat, guids };
+        storageSet(storeKey, { entityScope, guids: selectedGuids, settings: { ...settings, format: entityFormat } });
+        body = { specs: null, settings: nextSettings, lang: resolvedLang };
+      } else {
+        body = { specs: scope === "all" ? null : specs.filter((k) => filled.includes(k)), settings, lang: resolvedLang };
+        storageSet(storeKey, { scope, specs, settings });
+        if (sync) storageSet(sharedKey, { ...storageGet<Record<string, any>>(sharedKey, {}), ...(kind === "iso7817" ? {} : { scope }), specs });
+      }
       const n = await downloadFile(`/api/projects/${projectId}/export/${kind}`, body);
       notifyOk(t("Export done ({{n}} items)", { n: n ?? 0 }));
       close();
@@ -108,11 +167,18 @@ export function ExportDialog() {
   const setMeta = (patch: Record<string, any>) => setSettings((s) => ({ ...s, metadata: { ...(s.metadata ?? {}), ...patch } }));
   const mainPset = candidates.find((c) => c.pset === ids.main_pset);
 
+  const toggleEntityGuid = (g: string, checked: boolean) =>
+    setSelectedGuids((cur) => (checked ? [...new Set([...cur, g])] : cur.filter((x) => x !== g)));
+
+  const exportDisabled = isEntityExport
+    ? entityItems.length === 0 || (entityScope === "selected" && selectedGuids.length === 0)
+    : (scope === "loin" || kind === "iso7817") && specs.length === 0;
+
   return (
     // the dialog grows with the matrix (up to the window width) instead of having a fixed width
     <Modal opened onClose={close} title={t(TITLES[kind])} size="auto" styles={{ content: { minWidth: `min(${kind === "ids" ? 880 : 520}px, 95vw)`, maxWidth: "95vw" } }}>
       <Stack className="export-fit">
-        {kind !== "iso7817" && (
+        {!isEntityExport && kind !== "iso7817" && (
           <Radio.Group value={scope} onChange={(v) => setScope(v as "all" | "loin")} label={t("Scope")}>
             <Group mt={4}>
               <Radio value="all" label={t("Whole dictionary")} />
@@ -120,7 +186,7 @@ export function ExportDialog() {
             </Group>
           </Radio.Group>
         )}
-        {(scope === "loin" || kind === "iso7817") && (
+        {!isEntityExport && (scope === "loin" || kind === "iso7817") && (
           <>
             {filled.length === 0 && <Alert color="yellow">{t("No combination is ticked in the use case × milestone matrix yet. Open Information need (LOIN) to set it up.")}</Alert>}
             {loin && (loin.purposes ?? []).length > 0 && (loin.milestones ?? []).length > 0 && (
@@ -142,8 +208,115 @@ export function ExportDialog() {
           </>
         )}
 
+        {isEntityExport && (
+          <>
+            {entityItems.length === 0 ? (
+              <Alert color="yellow">
+                {kind === "use-cases" ? t("No use cases exist in this project yet.") : t("No processes exist in this project yet.")}
+              </Alert>
+            ) : (
+              <>
+                <Group gap="md" wrap="wrap">
+                  <Select
+                    label={t("File format")}
+                    data={[
+                      { value: "xlsx", label: "Excel (.xlsx)" },
+                      { value: "json", label: "JSON (.json)" },
+                    ]}
+                    value={entityFormat}
+                    onChange={(v) => v && setSettings({ ...settings, format: v })}
+                    allowDeselect={false}
+                    w={200}
+                  />
+                  {entityFormat === "xlsx" && (
+                    <Select
+                      label={t("Language of the headers")}
+                      data={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]}
+                      value={resolvedLang}
+                      onChange={(v) => setSettings({ ...settings, lang: v })}
+                      allowDeselect={false}
+                      w={200}
+                    />
+                  )}
+                </Group>
+
+                <Radio.Group value={entityScope} onChange={(v) => setEntityScope(v as "all" | "selected")} label={t("Scope")}>
+                  <Group mt={4}>
+                    <Radio
+                      value="all"
+                      label={
+                        kind === "use-cases"
+                          ? t("All use cases ({{n}})", { n: entityItems.length })
+                          : t("All processes ({{n}})", { n: entityItems.length })
+                      }
+                    />
+                    <Radio value="selected" label={t("Selected only")} />
+                  </Group>
+                </Radio.Group>
+
+                {entityScope === "selected" && (
+                  <Stack gap={6}>
+                    <Group justify="space-between">
+                      <Text size="xs" c="dimmed">
+                        {t("{{n}} of {{total}} selected", { n: selectedGuids.length, total: entityItems.length })}
+                      </Text>
+                      <Group gap="xs">
+                        <Anchor size="xs" onClick={() => setSelectedGuids(entityItems.map((x) => x.guid))}>{t("Select all")}</Anchor>
+                        <Anchor size="xs" onClick={() => setSelectedGuids([])}>{t("Select none")}</Anchor>
+                      </Group>
+                    </Group>
+                    <Paper withBorder p="xs" radius="sm">
+                      <ScrollArea.Autosize mah={240}>
+                        <Stack gap={6}>
+                          {entityItems.map((it) => (
+                            <Checkbox
+                              key={it.guid}
+                              checked={selectedGuids.includes(it.guid)}
+                              onChange={(e) => toggleEntityGuid(it.guid, e.currentTarget.checked)}
+                              label={
+                                <div>
+                                  <Text size="sm" fw={500}>{it.name}</Text>
+                                  {it.sub && <Text size="xs" c="dimmed" truncate>{it.sub}</Text>}
+                                </div>
+                              }
+                            />
+                          ))}
+                        </Stack>
+                      </ScrollArea.Autosize>
+                    </Paper>
+                  </Stack>
+                )}
+
+                <Text size="xs" c="dimmed">
+                  {kind === "use-cases"
+                    ? t("Includes all use case fields, linked processes, linked documents, relations and LOIN references.")
+                    : t("Includes all process fields (incl. ARIS process), demand (groups of properties & class properties), linked use cases, linked documents and relations.")}
+                </Text>
+              </>
+            )}
+          </>
+        )}
+
         {kind === "excel" && (
-          <Select label={t("Language of the headers")} data={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]} value={settings.lang ?? (language?.startsWith("de") ? "de" : "en")} onChange={(v) => setSettings({ ...settings, lang: v })} allowDeselect={false} w={200} />
+          <>
+            <Select label={t("Language of the headers")} data={[{ value: "en", label: "English" }, { value: "de", label: "Deutsch" }]} value={resolvedLang} onChange={(v) => setSettings({ ...settings, lang: v })} allowDeselect={false} w={200} />
+            <Divider label={t("Additional sheets")} />
+            <Toggle
+              label={t("Include use cases ({{n}})", { n: purposes.length })}
+              checked={!!settings.include_use_cases}
+              onChange={(e) => setSettings({ ...settings, include_use_cases: e.currentTarget.checked })}
+            />
+            <Toggle
+              label={t("Include processes ({{n}})", { n: processes.length })}
+              checked={!!settings.include_processes}
+              onChange={(e) => setSettings({ ...settings, include_processes: e.currentTarget.checked })}
+            />
+            <Toggle
+              label={t("Include documents ({{n}})", { n: documents.length })}
+              checked={!!settings.include_documents}
+              onChange={(e) => setSettings({ ...settings, include_documents: e.currentTarget.checked })}
+            />
+          </>
         )}
         {kind === "revit-psets" && (
           <Select label={t("Datatype for strings")} data={["Text", "Label"]} value={settings.text_or_label ?? "Text"} onChange={(v) => setSettings({ ...settings, text_or_label: v })} allowDeselect={false} w={200} />
@@ -186,7 +359,7 @@ export function ExportDialog() {
         {kind === "iso7817" && <Text size="xs" c="dimmed">{t("Exports the selected use case × milestone specifications as ISO 7817-3 XML.")}</Text>}
         <Group justify="flex-end">
           <Button variant="default" onClick={close}>{t("Cancel")}</Button>
-          <Button onClick={run} loading={busy} disabled={(scope === "loin" || kind === "iso7817") && specs.length === 0}>{t("Export")}</Button>
+          <Button onClick={run} loading={busy} disabled={exportDisabled}>{t("Export")}</Button>
         </Group>
       </Stack>
     </Modal>

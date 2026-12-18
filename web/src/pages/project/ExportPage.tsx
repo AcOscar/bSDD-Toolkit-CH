@@ -1,5 +1,16 @@
 import { Badge, Button, Card, Group, SimpleGrid, Text, ThemeIcon, Title } from "@mantine/core";
-import { IconBraces, IconBrandWindows, IconChecklist, IconDeviceFloppy, IconFileCode, IconFileSpreadsheet, IconListCheck, IconTable } from "@tabler/icons-react";
+import {
+  IconBraces,
+  IconBrandWindows,
+  IconChecklist,
+  IconDeviceFloppy,
+  IconFileCode,
+  IconFileSpreadsheet,
+  IconListCheck,
+  IconRoute2,
+  IconTable,
+  IconTargetArrow,
+} from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { downloadFile } from "../../api";
 import { notifyError } from "../../notify";
@@ -12,7 +23,9 @@ export function ExportPage() {
   const download = (path: string) => downloadFile(`/api/projects/${projectId}/${path}`, undefined, "GET").catch(notifyError);
 
   const formats: { kind: ExportKind; title: string; text: string; icon: React.ReactNode; color: string; tag: string }[] = [
-    { kind: "excel", title: "Excel", text: t("Classes, properties and class properties as spreadsheet for reviews and bulk editing."), icon: <IconFileSpreadsheet size={26} />, color: "green", tag: ".xlsx" },
+    { kind: "excel", title: "Excel", text: t("Classes, properties and class properties as spreadsheet — optionally including use cases, processes and documents."), icon: <IconFileSpreadsheet size={26} />, color: "green", tag: ".xlsx" },
+    { kind: "use-cases", title: t("Use Cases"), text: t("Export all or selected use cases with all fields, linked processes, documents, relations and LOIN references."), icon: <IconTargetArrow size={26} />, color: "cyan", tag: ".xlsx / .json" },
+    { kind: "processes", title: t("Processes"), text: t("Export all or selected processes with ARIS process, demand (property sets & class properties), use cases and documents."), icon: <IconRoute2 size={26} />, color: "grape", tag: ".xlsx / .json" },
     { kind: "ids", title: "IDS", text: t("Information Delivery Specification to check IFC models against the dictionary."), icon: <IconChecklist size={26} />, color: "blue", tag: ".ids" },
     { kind: "iso23386", title: "ISO 23386", text: t("Data templates in the ISO 23386 / 12006-3 exchange format."), icon: <IconFileCode size={26} />, color: "indigo", tag: ".xml" },
     { kind: "iso7817", title: "ISO 7817-3", text: t("Level of Information Need specifications."), icon: <IconListCheck size={26} />, color: "teal", tag: ".xml" },
@@ -29,7 +42,7 @@ export function ExportPage() {
         <Title order={5} mb="sm">{t("Dictionary")}</Title>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md" mb="xl">
           <ExportCard icon={<IconBraces size={26} />} color="gray" title="bSDD JSON" tag=".json" text={t("The dictionary in the official bSDD import format.")} action={t("Download")} onClick={() => download("dictionary.json")} />
-          <ExportCard icon={<IconDeviceFloppy size={26} />} color="gray" title={t("Project file")} tag=".json" text={t("Dictionary plus editor data (LOIN, temporary property sets, export settings). Can be opened again on the start page.")} action={t("Download")} onClick={() => download("project.json")} />
+          <ExportCard icon={<IconDeviceFloppy size={26} />} color="gray" title={t("Project file")} tag=".json" text={t("Dictionary plus all project data (use cases, processes, documents, BWD16 tables, LOIN, temporary property sets, project settings). Can be opened again on the start page.")} action={t("Download")} onClick={() => download("project.json")} />
         </SimpleGrid>
 
         <Title order={5} mb="sm">{t("Formats")}</Title>

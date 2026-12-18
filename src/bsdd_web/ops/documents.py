@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
-from . import Ctx, OpError, op
+from . import Ctx, DEFAULT_BWD16_CATEGORIES, DEFAULT_BWD16_SUBCATEGORIES, OpError, op
 from .processes import remove_dangling_cross_relations, update_cross_relation_names
+
+DTC_FIRST_LETTER_RE = re.compile(r"^[A-Za-z]")
+BWD16_CODE3_RE = re.compile(r"^[A-Z][A-Z0-9]{2}$")
+
+
+def _validate_dtc(dtc: str) -> str:
+    val = (dtc or "").strip()
+    if not val:
+        raise OpError("DTC must not be empty")
+    if not DTC_FIRST_LETTER_RE.match(val):
+        raise OpError("The first character of DTC must be a letter")
+    return val
 
 DOCUMENT_FIELDS = (
     "dtc",
@@ -48,12 +61,11 @@ def _clean_fields(data: dict[str, Any]) -> dict[str, str]:
 def add_document(ctx: Ctx, data: dict[str, Any] | None = None, **kwargs: Any) -> str:
     raw = {**kwargs, **(data or {})}
     cleaned = _clean_fields(raw)
-    if not cleaned.get("dokumentart") and not cleaned.get("dtc"):
-        raise OpError("Document type or DTC must not be empty")
+    dtc = _validate_dtc(cleaned.get("dtc", ""))
     guid = str(uuid.uuid4())
     entry: dict[str, Any] = {
         "guid": guid,
-        "dtc": cleaned.get("dtc", ""),
+        "dtc": dtc,
         "dokumentart": cleaned.get("dokumentart", ""),
     }
     for k in DOCUMENT_FIELDS:
@@ -71,10 +83,8 @@ def update_document(ctx: Ctx, guid: str, data: dict[str, Any] | None = None, **k
     old_display = document_display_name(entry)
     raw = {**kwargs, **(data or {})}
     cleaned = _clean_fields(raw)
-    new_dtc = cleaned["dtc"] if "dtc" in cleaned else entry.get("dtc", "")
+    new_dtc = _validate_dtc(cleaned["dtc"] if "dtc" in cleaned else entry.get("dtc", ""))
     new_art = cleaned["dokumentart"] if "dokumentart" in cleaned else entry.get("dokumentart", "")
-    if not new_art and not new_dtc:
-        raise OpError("Document type or DTC must not be empty")
     entry["dtc"] = new_dtc
     entry["dokumentart"] = new_art
     for k in DOCUMENT_FIELDS:
@@ -103,3 +113,51 @@ def reorder_documents(ctx: Ctx, order: list[str]) -> None:
     ordered = [by_guid[g] for g in order if g in by_guid]
     ordered.extend(x for x in ctx.extras.documents if x["guid"] not in order)
     ctx.extras.documents = ordered
+
+
+@op("settings.set_bwd16_categories")
+def set_bwd16_categories(ctx: Ctx, categories: list[dict[str, Any]]) -> None:
+    """Replace the BWD16 1-letter DTC lookup table stored in project extras."""
+    cleaned: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in categories:
+        code = str(item.get("code") or "").strip().upper()
+        label = str(item.get("label") or "").strip()
+        if not code:
+            raise OpError("BWD16 code must not be empty")
+        if len(code) != 1 or not code.isascii() or not code.isalpha():
+            raise OpError(f"BWD16 code '{code}' must be a single letter (A–Z)")
+        if code in seen:
+            raise OpError(f"Duplicate BWD16 code '{code}'")
+        seen.add(code)
+        cleaned.append({"code": code, "label": label})
+    ctx.extras.bwd16_categories = cleaned
+
+
+@op("settings.reset_bwd16_categories")
+def reset_bwd16_categories(ctx: Ctx) -> None:
+    ctx.extras.bwd16_categories = [dict(x) for x in DEFAULT_BWD16_CATEGORIES]
+
+
+@op("settings.set_bwd16_subcategories")
+def set_bwd16_subcategories(ctx: Ctx, subcategories: list[dict[str, Any]]) -> None:
+    """Replace the BWD16 3-character DTC lookup table stored in project extras."""
+    cleaned: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in subcategories:
+        code = str(item.get("code") or "").strip().upper()
+        label = str(item.get("label") or "").strip()
+        if not code:
+            raise OpError("BWD16 code must not be empty")
+        if not BWD16_CODE3_RE.match(code):
+            raise OpError(f"BWD16 code '{code}' must start with a letter and have 3 characters (e.g. V07)")
+        if code in seen:
+            raise OpError(f"Duplicate BWD16 code '{code}'")
+        seen.add(code)
+        cleaned.append({"code": code, "label": label})
+    ctx.extras.bwd16_subcategories = cleaned
+
+
+@op("settings.reset_bwd16_subcategories")
+def reset_bwd16_subcategories(ctx: Ctx) -> None:
+    ctx.extras.bwd16_subcategories = [dict(x) for x in DEFAULT_BWD16_SUBCATEGORIES]

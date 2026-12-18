@@ -272,10 +272,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/projects/{pid}/project.json")
     async def download_project(pid: str, request: Request) -> Response:
-        """Dictionary plus editor data (LOIN etc.) to move a project to another server."""
+        """Dictionary plus all project data (use cases, processes, documents, BWD16 tables, LOIN, settings)."""
         project, _ = await project_for(pid, request)
-        data = json.dumps(project.doc, ensure_ascii=False).encode("utf-8")
-        d = project.dictionary
+        async with project.lock:
+            payload = {
+                "dictionary": project.doc["dictionary"],
+                "extras": Extras.model_validate(project.doc.get("extras") or {}).model_dump(mode="json"),
+            }
+            d = project.dictionary
+        data = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
         return Response(data, media_type="application/json", headers=_disposition(f"{d.DictionaryCode}_{d.DictionaryVersion}.project.json"))
 
     # ------------------------------------------------------------------ versions / delete
@@ -338,14 +343,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with project.lock:
             doc = project.doc
             d = BsddDictionary.model_validate(doc["dictionary"])
-            loin_state = json.loads(json.dumps(doc["extras"].get("loin") or {}))
+            extras_obj = Extras.model_validate(doc.get("extras") or {})
+            loin_state = json.loads(json.dumps(extras_obj.loin or {}))
         selection = selection_from_state(loin_state, body.specs)
         base = f"{d.DictionaryCode}_{d.DictionaryVersion}"
         s = body.settings or {}
+        is_de = (body.lang or "en").lower().startswith("de")
         try:
             if kind == "excel":
-                data, count = await asyncio.to_thread(excel.export_excel, d, selection, body.lang)
+                data, count = await asyncio.to_thread(
+                    excel.export_excel,
+                    d,
+                    selection,
+                    body.lang,
+                    extras=extras_obj,
+                    include_use_cases=bool(s.get("include_use_cases")),
+                    include_processes=bool(s.get("include_processes")),
+                    include_documents=bool(s.get("include_documents")),
+                )
                 return _file(data, f"{base}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", count)
+            if kind == "use-cases":
+                fmt = str(s.get("format") or "xlsx").lower()
+                guids = s.get("guids")
+                suffix = "Anwendungsfaelle" if is_de else "UseCases"
+                if fmt == "json":
+                    data, count = await asyncio.to_thread(excel.export_use_cases_json, d, extras_obj, guids)
+                    return _file(data, f"{base}_{suffix}.json", "application/json", count)
+                data, count = await asyncio.to_thread(excel.export_use_cases_excel, d, extras_obj, body.lang, guids)
+                return _file(data, f"{base}_{suffix}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", count)
+            if kind == "processes":
+                fmt = str(s.get("format") or "xlsx").lower()
+                guids = s.get("guids")
+                suffix = "Prozesse" if is_de else "Processes"
+                if fmt == "json":
+                    data, count = await asyncio.to_thread(excel.export_processes_json, d, extras_obj, guids)
+                    return _file(data, f"{base}_{suffix}.json", "application/json", count)
+                data, count = await asyncio.to_thread(excel.export_processes_excel, d, extras_obj, body.lang, guids)
+                return _file(data, f"{base}_{suffix}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", count)
             if kind == "ids":
                 data, count = await asyncio.to_thread(ids.export_ids, d, selection, s.get("settings"), s.get("metadata"))
                 return _file(data, f"{base}.ids", "application/xml", count)

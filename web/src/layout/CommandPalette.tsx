@@ -13,6 +13,7 @@ import {
   IconPlus,
   IconRoute2,
   IconSearch,
+  IconSettings,
   IconShare,
   IconStack2,
   IconTargetArrow,
@@ -72,6 +73,7 @@ export function CommandPalette() {
       a("go-loin", t("Level of Information Need"), <IconListCheck size={16} />, () => go("loin")),
       a("go-graph", t("Graph viewer"), <IconChartDots3 size={16} />, () => go("graph")),
       a("go-export", t("Export"), <IconFileExport size={16} />, () => go("export")),
+      a("go-settings", t("Settings"), <IconSettings size={16} />, () => go("settings")),
       a("new-class", t("New class"), <IconPlus size={16} />, () => openUi({ classEditor: { parentCode: null, classType: "Class" } })),
       a("new-material", t("New material"), <IconPlus size={16} />, () => openUi({ classEditor: { parentCode: null, classType: MATERIAL } })),
       a("new-property", t("New property"), <IconPlus size={16} />, () => openUi({ propertyEditor: {} })),
@@ -106,7 +108,7 @@ export function CommandPalette() {
       out.push({ key: `u:${u.guid}`, kind: "purpose", label: u.name, sub: u.description ?? undefined, cells: [u.name, u.description ?? "", u.guid], icon: <IconTargetArrow size={16} />, run: () => openPurpose(u.guid) });
     }
     for (const pr of doc.extras.processes ?? []) {
-      out.push({ key: `pr:${pr.guid}`, kind: "process", label: pr.name, sub: pr.description ?? undefined, cells: [pr.name, pr.description ?? "", pr.guid], icon: <IconRoute2 size={16} />, run: () => openProcess(pr.guid) });
+      out.push({ key: `pr:${pr.guid}`, kind: "process", label: pr.name, sub: pr.aris_process || pr.description || undefined, cells: [pr.name, pr.aris_process ?? "", pr.description ?? "", pr.guid], icon: <IconRoute2 size={16} />, run: () => openProcess(pr.guid) });
     }
     for (const dm of doc.extras.documents ?? []) {
       const label = dm.dokumentart || dm.dtc || dm.guid;

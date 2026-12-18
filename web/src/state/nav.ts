@@ -8,7 +8,7 @@ export const setNavigator = (fn: NavigateFunction | null) => {
   navigate = fn;
 };
 
-export type Section = "" | "classes" | "groups" | "materials" | "properties" | "purposes" | "processes" | "documents" | "loin" | "graph" | "export";
+export type Section = "" | "classes" | "groups" | "materials" | "properties" | "purposes" | "processes" | "documents" | "loin" | "graph" | "export" | "settings";
 
 /** Page of each class tree. */
 export const MODE_SECTION: Record<ClassMode, Section> = { main: "classes", gop: "groups", material: "materials" };

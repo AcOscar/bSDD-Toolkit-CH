@@ -1,99 +1,151 @@
-import { ActionIcon, Badge, Button, Group, Menu, Stack, Tabs, Text, TextInput, ThemeIcon, Title, Tooltip } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
+import { ActionIcon, Anchor, Badge, Button, Group, Paper, Stack, Table, Text, TextInput, ThemeIcon, Title, Tooltip } from "@mantine/core";
 import {
   IconArrowDown,
-  IconArrowLeft,
   IconArrowUp,
-  IconDots,
   IconFileText,
-  IconLink,
+  IconPencil,
   IconPlus,
   IconRoute2,
   IconSearch,
   IconTargetArrow,
   IconTrash,
 } from "@tabler/icons-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { divider, useContextMenu } from "../../components/ContextMenu";
 import { askConfirm } from "../../components/dialogs";
-import { DocumentForm, documentTitle } from "../../forms/DocumentForm";
-import { Split } from "../../layout/Split";
-import { attempt, notifyOk } from "../../notify";
+import {
+  dtcCategoryText,
+  dtcCode1,
+  dtcCode3,
+  dtcSubcategoryText,
+  effectiveBwd16Categories,
+  effectiveBwd16Subcategories,
+} from "../../bwd16";
+import { documentTitle } from "../../forms/DocumentForm";
+import { attempt } from "../../notify";
 import { go, openProcess, openPurpose } from "../../state/nav";
 import { op, useProject } from "../../state/project";
 import { useReadOnly } from "../../state/readonly";
 import { openUi } from "../../state/ui";
-import type { DocumentEntry } from "../../types";
+import type { DocumentEntry, LoinEntry, ProcessEntry } from "../../types";
+
+type SortKey = "code1" | "bwd16" | "code3" | "bwd16_sub" | "dtc" | "dokumentart" | "ergaenzung" | "format" | "qualitaet" | "dokumentation" | "sia_phasen" | "fachbereiche";
+
+const COLUMNS: { key: SortKey; label: string; mono?: boolean; nowrap?: boolean }[] = [
+  { key: "code1", label: "BWD16 (1)", mono: true, nowrap: true },
+  { key: "bwd16", label: "BWD16 category" },
+  { key: "code3", label: "BWD16 (3)", mono: true, nowrap: true },
+  { key: "bwd16_sub", label: "BWD16 classification" },
+  { key: "dtc", label: "DTC", mono: true, nowrap: true },
+  { key: "dokumentart", label: "Document type" },
+  { key: "ergaenzung", label: "Supplement" },
+  { key: "format", label: "Format", nowrap: true },
+  { key: "qualitaet", label: "Quality" },
+  { key: "dokumentation", label: "Documentation" },
+  { key: "sia_phasen", label: "SIA phases", nowrap: true },
+  { key: "fachbereiche", label: "Disciplines" },
+];
 
 export function DocumentsPage() {
-  const { guid: rawGuid } = useParams();
-  const guid = rawGuid ? decodeURIComponent(rawGuid) : null;
-  return (
-    <Split storeKey="bsdd-split-documents" side={<DocumentList current={guid} />} showDetail={!!guid}>
-      {guid ? <DocumentDetail key={guid} guid={guid} /> : <Empty />}
-    </Split>
-  );
-}
-
-function Empty() {
-  const { t } = useTranslation();
-  return (
-    <Stack align="center" justify="center" h="100%" gap="sm" p="xl">
-      <ThemeIcon size={56} radius="xl" variant="light"><IconFileText size={30} /></ThemeIcon>
-      <Title order={4}>{t("Documents")}</Title>
-      <Text c="dimmed" ta="center" maw={420}>{t("Documents are defined once and linked to use cases and processes. Select a document on the left to edit it.")}</Text>
-      <Button data-edit leftSection={<IconPlus size={14} />} onClick={() => openUi({ documentEditor: { onCreated: (g) => go("documents", g) } })}>{t("New Document")}</Button>
-    </Stack>
-  );
-}
-
-function DocumentList({ current }: { current: string | null }) {
   const { t } = useTranslation();
   const ro = useReadOnly();
+  const { guid: rawGuid } = useParams();
+  const current = rawGuid ? decodeURIComponent(rawGuid) : null;
   const doc = useProject((s) => s.doc);
   const openMenu = useContextMenu((s) => s.open);
   const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
   const allDocuments = useMemo(() => doc?.extras.documents ?? [], [doc?.extras.documents]);
   const allPurposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
   const allProcesses = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
+  const categories = useMemo(() => effectiveBwd16Categories(doc?.extras.bwd16_categories), [doc?.extras.bwd16_categories]);
+  const subcategories = useMemo(
+    () => effectiveBwd16Subcategories(doc?.extras.bwd16_subcategories),
+    [doc?.extras.bwd16_subcategories],
+  );
 
-  const usage = useMemo(() => {
-    const m = new Map<string, number>();
+  const usageMap = useMemo(() => {
+    const map = new Map<string, { purposes: LoinEntry[]; processes: ProcessEntry[] }>();
+    const ensure = (g: string) => {
+      let entry = map.get(g);
+      if (!entry) {
+        entry = { purposes: [], processes: [] };
+        map.set(g, entry);
+      }
+      return entry;
+    };
     for (const uc of allPurposes) {
       const seen = new Set<string>();
       for (const r of uc.relations ?? []) {
-        if (r.RelatedPurposeUri && !seen.has(r.RelatedPurposeUri)) {
-          seen.add(r.RelatedPurposeUri);
-          m.set(r.RelatedPurposeUri, (m.get(r.RelatedPurposeUri) ?? 0) + 1);
+        const g = r.RelatedPurposeUri;
+        if (g && !seen.has(g)) {
+          seen.add(g);
+          ensure(g).purposes.push(uc);
         }
       }
     }
     for (const pr of allProcesses) {
       const seen = new Set<string>();
       for (const r of pr.relations ?? []) {
-        if (r.RelatedProcessUri && !seen.has(r.RelatedProcessUri)) {
-          seen.add(r.RelatedProcessUri);
-          m.set(r.RelatedProcessUri, (m.get(r.RelatedProcessUri) ?? 0) + 1);
+        const g = r.RelatedProcessUri;
+        if (g && !seen.has(g)) {
+          seen.add(g);
+          ensure(g).processes.push(pr);
         }
       }
     }
-    return m;
+    return map;
   }, [allPurposes, allProcesses]);
+
+  const cellValue = (d: DocumentEntry, key: SortKey): string => {
+    if (key === "code1") return dtcCode1(d.dtc);
+    if (key === "bwd16") return dtcCategoryText(d.dtc, categories);
+    if (key === "code3") return dtcCode3(d.dtc);
+    if (key === "bwd16_sub") return dtcSubcategoryText(d.dtc, subcategories);
+    return String(d[key] ?? "");
+  };
 
   const documents = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    if (!f) return allDocuments;
-    return allDocuments.filter((d) =>
-      [d.dtc, d.dokumentart, d.ergaenzung, d.format, d.qualitaet, d.dokumentation, d.sia_phasen, d.fachbereiche, d.guid]
-        .some((v) => (v ?? "").toLowerCase().includes(f)),
-    );
-  }, [allDocuments, filter]);
+    const list = f
+      ? allDocuments.filter((d) =>
+          [
+            dtcCode1(d.dtc),
+            dtcCategoryText(d.dtc, categories),
+            dtcCode3(d.dtc),
+            dtcSubcategoryText(d.dtc, subcategories),
+            d.dtc,
+            d.dokumentart,
+            d.ergaenzung,
+            d.format,
+            d.qualitaet,
+            d.dokumentation,
+            d.sia_phasen,
+            d.fachbereiche,
+            d.guid,
+          ].some((v) => (v ?? "").toLowerCase().includes(f)),
+        )
+      : [...allDocuments];
+    if (sort) {
+      list.sort((a, b) => cellValue(a, sort.key).localeCompare(cellValue(b, sort.key), undefined, { numeric: true }) * sort.dir);
+    }
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allDocuments, filter, sort, categories, subcategories]);
+
+  useEffect(() => {
+    if (!current || !bodyRef.current) return;
+    bodyRef.current.querySelector(`[data-doc-guid="${CSS.escape(current)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current]);
 
   if (!doc) return null;
 
-  const openNew = () => openUi({ documentEditor: { onCreated: (g) => go("documents", g) } });
+  const openNew = () => openUi({ documentEditor: { onCreated: (g) => go("documents", g, true) } });
+  const openEdit = (d: DocumentEntry) => openUi({ documentEditor: { guid: d.guid } });
 
   const move = (guid: string, dir: -1 | 1) => {
     const order = allDocuments.map((x) => x.guid);
@@ -113,182 +165,186 @@ function DocumentList({ current }: { current: string | null }) {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).tagName === "INPUT" || ro) return;
-    if (e.key === "Delete" && current) {
-      const target = allDocuments.find((d) => d.guid === current);
-      if (target) {
-        e.preventDefault();
-        void remove(target);
-      }
+    if (!current) return;
+    const target = allDocuments.find((d) => d.guid === current);
+    if (!target) return;
+    if (e.key === "Delete") {
+      e.preventDefault();
+      void remove(target);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      openEdit(target);
     }
   };
 
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (s?.key === key ? (s.dir === 1 ? { key, dir: -1 } : null) : { key, dir: 1 }));
+
+  const canReorder = !ro && !filter.trim() && !sort;
+
   return (
-    <div className="pane">
-      <div className="side-header">
-        <Group justify="space-between" wrap="nowrap">
-          <Text fw={600}>{t("Documents")} <Text span c="dimmed" size="sm">{allDocuments.length}</Text></Text>
-          <Tooltip label={t("New Document")}>
-            <ActionIcon data-edit variant="light" onClick={openNew} aria-label={t("New Document")}><IconPlus size={16} /></ActionIcon>
-          </Tooltip>
+    <div className="page fill">
+      <div className="page-inner fill" style={{ maxWidth: "none" }}>
+        <Group justify="space-between" align="center" mb="sm" gap="sm" wrap="wrap">
+          <Group gap="xs" wrap="nowrap">
+            <Title order={2}>{t("Documents")}</Title>
+            <Badge size="lg" variant="light" color="gray">{allDocuments.length}</Badge>
+          </Group>
+          <Group gap="xs" wrap="nowrap">
+            <TextInput
+              leftSection={<IconSearch size={14} />}
+              placeholder={t("Filter…")}
+              value={filter}
+              onChange={(e) => setFilter(e.currentTarget.value)}
+              w={260}
+            />
+            <Button data-edit leftSection={<IconPlus size={14} />} onClick={openNew}>
+              {t("New Document")}
+            </Button>
+          </Group>
         </Group>
-        <TextInput mt={8} leftSection={<IconSearch size={14} />} placeholder={t("Filter…")} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
-      </div>
-      <div className="pane-body" tabIndex={-1} onKeyDown={onKeyDown}>
-        {documents.map((d) => {
-          const n = usage.get(d.guid) ?? 0;
-          const idx = allDocuments.findIndex((x) => x.guid === d.guid);
-          const isSel = d.guid === current;
-          const sub = [d.dtc, d.format, d.sia_phasen ? `SIA ${d.sia_phasen}` : ""].filter(Boolean).join(" · ");
-          return (
-            <div
-              key={d.guid}
-              className={`list-row${isSel ? " selected" : ""}`}
-              onClick={() => go("documents", d.guid, !!current)}
-              onContextMenu={(e) => {
-                openMenu(e, [
-                  { label: t("New"), icon: <IconPlus size={14} />, onClick: openNew, disabled: ro },
-                  { label: t("Move up"), icon: <IconArrowUp size={14} />, onClick: () => move(d.guid, -1), disabled: ro || !!filter.trim() || idx <= 0 },
-                  { label: t("Move down"), icon: <IconArrowDown size={14} />, onClick: () => move(d.guid, 1), disabled: ro || !!filter.trim() || idx >= allDocuments.length - 1 },
-                  divider,
-                  { label: t("Delete"), icon: <IconTrash size={14} />, color: "red", shortcut: "Del", onClick: () => void remove(d), disabled: ro },
-                ]);
-              }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Text size="sm" truncate>{documentTitle(d)}</Text>
-                {sub && <Text size="xs" c="dimmed" truncate className="mono">{sub}</Text>}
-              </div>
-              <Tooltip label={t("Used in {{n}} use cases / processes", { n })}>
-                <Badge size="xs" variant="light" color={n ? "grape" : "gray"}>{n}</Badge>
-              </Tooltip>
+
+        {allDocuments.length === 0 ? (
+          <Stack align="center" justify="center" style={{ flex: 1 }} gap="sm" p="xl">
+            <ThemeIcon size={56} radius="xl" variant="light"><IconFileText size={30} /></ThemeIcon>
+            <Title order={4}>{t("Documents")}</Title>
+            <Text c="dimmed" ta="center" maw={440}>
+              {t("Documents are defined once and linked to use cases and processes.")}
+            </Text>
+            <Button data-edit leftSection={<IconPlus size={14} />} onClick={openNew}>{t("New Document")}</Button>
+          </Stack>
+        ) : (
+          <Paper withBorder radius="md" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+            <div ref={bodyRef} style={{ flex: 1, overflow: "auto" }} tabIndex={-1} onKeyDown={onKeyDown}>
+              <Table stickyHeader highlightOnHover verticalSpacing="xs" horizontalSpacing="sm" style={{ minWidth: 1520 }}>
+                <Table.Thead>
+                  <Table.Tr>
+                    {COLUMNS.map((col) => (
+                      <Table.Th
+                        key={col.key}
+                        onClick={() => toggleSort(col.key)}
+                        style={{ cursor: "pointer", userSelect: "none", whiteSpace: "nowrap" }}
+                      >
+                        {col.key === "dtc" ? col.label : t(col.label)}
+                        {sort?.key === col.key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+                      </Table.Th>
+                    ))}
+                    <Table.Th style={{ whiteSpace: "nowrap" }}>{t("Used by")}</Table.Th>
+                    {!ro && <Table.Th w={116} />}
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {documents.map((d) => {
+                    const idx = allDocuments.findIndex((x) => x.guid === d.guid);
+                    const isSel = d.guid === current;
+                    const used = usageMap.get(d.guid);
+                    return (
+                      <Table.Tr
+                        key={d.guid}
+                        data-doc-guid={d.guid}
+                        bg={isSel ? "var(--mantine-primary-color-light)" : undefined}
+                        onClick={() => go("documents", d.guid, true)}
+                        onDoubleClick={() => openEdit(d)}
+                        onContextMenu={(e) => {
+                          go("documents", d.guid, true);
+                          openMenu(e, [
+                            { label: t("Edit"), icon: <IconPencil size={14} />, onClick: () => openEdit(d) },
+                            { label: t("New"), icon: <IconPlus size={14} />, onClick: openNew, disabled: ro },
+                            { label: t("Move up"), icon: <IconArrowUp size={14} />, onClick: () => move(d.guid, -1), disabled: !canReorder || idx <= 0 },
+                            { label: t("Move down"), icon: <IconArrowDown size={14} />, onClick: () => move(d.guid, 1), disabled: !canReorder || idx >= allDocuments.length - 1 },
+                            divider,
+                            { label: t("Delete"), icon: <IconTrash size={14} />, color: "red", shortcut: "Del", onClick: () => void remove(d), disabled: ro },
+                          ]);
+                        }}
+                        style={{ cursor: "pointer" }}
+                      >
+                        {COLUMNS.map((col) => (
+                          <Table.Td
+                            key={col.key}
+                            className={col.mono ? "mono" : undefined}
+                            style={{
+                              verticalAlign: "top",
+                              whiteSpace: col.nowrap ? "nowrap" : "pre-wrap",
+                              fontWeight: col.key === "dtc" || col.key === "code1" ? 600 : undefined,
+                            }}
+                          >
+                            {cellValue(d, col.key)}
+                          </Table.Td>
+                        ))}
+                        <Table.Td style={{ verticalAlign: "top" }}>
+                          {used && (used.purposes.length > 0 || used.processes.length > 0) ? (
+                            <Group gap={4} wrap="wrap">
+                              {used.purposes.map((uc) => (
+                                <Anchor
+                                  key={uc.guid}
+                                  size="xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openPurpose(uc.guid);
+                                  }}
+                                  onDoubleClick={(e) => e.stopPropagation()}
+                                >
+                                  <Badge size="xs" variant="light" color="blue" leftSection={<IconTargetArrow size={10} />} style={{ cursor: "pointer" }}>
+                                    {uc.name}
+                                  </Badge>
+                                </Anchor>
+                              ))}
+                              {used.processes.map((pr) => (
+                                <Anchor
+                                  key={pr.guid}
+                                  size="xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openProcess(pr.guid);
+                                  }}
+                                  onDoubleClick={(e) => e.stopPropagation()}
+                                >
+                                  <Badge size="xs" variant="light" color="teal" leftSection={<IconRoute2 size={10} />} style={{ cursor: "pointer" }}>
+                                    {pr.name}
+                                  </Badge>
+                                </Anchor>
+                              ))}
+                            </Group>
+                          ) : (
+                            <Text size="xs" c="dimmed">—</Text>
+                          )}
+                        </Table.Td>
+                        {!ro && (
+                          <Table.Td style={{ verticalAlign: "top" }} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                            <Group gap={2} wrap="nowrap" justify="flex-end">
+                              <Tooltip label={t("Edit")}>
+                                <ActionIcon size="sm" variant="subtle" aria-label={t("Edit")} onClick={() => openEdit(d)}>
+                                  <IconPencil size={14} />
+                                </ActionIcon>
+                              </Tooltip>
+                              <Tooltip label={t("Move up")}>
+                                <ActionIcon size="sm" variant="subtle" aria-label={t("Move up")} disabled={!canReorder || idx <= 0} onClick={() => move(d.guid, -1)}>
+                                  <IconArrowUp size={14} />
+                                </ActionIcon>
+                              </Tooltip>
+                              <Tooltip label={t("Move down")}>
+                                <ActionIcon size="sm" variant="subtle" aria-label={t("Move down")} disabled={!canReorder || idx >= allDocuments.length - 1} onClick={() => move(d.guid, 1)}>
+                                  <IconArrowDown size={14} />
+                                </ActionIcon>
+                              </Tooltip>
+                              <Tooltip label={t("Delete")}>
+                                <ActionIcon size="sm" variant="subtle" color="red" aria-label={t("Delete")} onClick={() => void remove(d)}>
+                                  <IconTrash size={14} />
+                                </ActionIcon>
+                              </Tooltip>
+                            </Group>
+                          </Table.Td>
+                        )}
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </Table>
+              {documents.length === 0 && <div className="empty-hint">{t("Nothing found")}</div>}
             </div>
-          );
-        })}
-        {documents.length === 0 && <div className="empty-hint">{t("No Documents")}</div>}
+          </Paper>
+        )}
       </div>
-    </div>
-  );
-}
-
-let lastDocTab = "general";
-
-function DocumentDetail({ guid }: { guid: string }) {
-  const { t } = useTranslation();
-  const doc = useProject((s) => s.doc);
-  const narrow = useMediaQuery("(max-width: 48em)");
-  const [tab, setTabState] = useState<string | null>(lastDocTab);
-  const setTab = (v: string | null) => {
-    if (v) lastDocTab = v;
-    setTabState(v);
-  };
-
-  const documents = useMemo(() => doc?.extras.documents ?? [], [doc?.extras.documents]);
-  const item = documents.find((x) => x.guid === guid);
-
-  const usedByPurposes = useMemo(
-    () => (doc?.extras.loin?.purposes ?? []).filter((uc) => (uc.relations ?? []).some((r) => r.RelatedPurposeUri === guid)),
-    [doc?.extras.loin?.purposes, guid],
-  );
-  const usedByProcesses = useMemo(
-    () => (doc?.extras.processes ?? []).filter((pr) => (pr.relations ?? []).some((r) => r.RelatedProcessUri === guid)),
-    [doc?.extras.processes, guid],
-  );
-  const totalUsage = usedByPurposes.length + usedByProcesses.length;
-
-  if (!item) {
-    return (
-      <Stack align="center" justify="center" h="100%" p="xl">
-        <Text c="dimmed">{t("This document does not exist (anymore).")}</Text>
-        <Button variant="light" onClick={() => go("documents")}>{t("Back")}</Button>
-      </Stack>
-    );
-  }
-
-  const remove = async () => {
-    const ok = await askConfirm(t("Delete"), t("Delete document '{{name}}'?", { name: documentTitle(item) }), t("Delete"), true);
-    if (ok && (await attempt(() => op("document.remove", { guid }).then(() => true)))) {
-      go("documents", null, true);
-    }
-  };
-
-  const copyLink = async () => {
-    await navigator.clipboard?.writeText(window.location.href);
-    notifyOk(t("Link copied"));
-  };
-
-  return (
-    <div className="detail">
-      <div className="detail-header">
-        {narrow && <Button variant="subtle" size="compact-sm" leftSection={<IconArrowLeft size={14} />} onClick={() => go("documents")} mb={4}>{t("Documents")}</Button>}
-        <Group justify="space-between" align="flex-start" wrap="nowrap">
-          <div style={{ minWidth: 0 }}>
-            <Group gap={8} wrap="wrap">
-              <Title order={3} style={{ wordBreak: "break-word" }}>{documentTitle(item)}</Title>
-              {item.dtc && <Badge variant="light" color="grape" className="mono">{item.dtc}</Badge>}
-              {item.format && <Badge variant="outline" color="gray">{item.format}</Badge>}
-              {item.sia_phasen && <Badge variant="light" color="blue">SIA {item.sia_phasen}</Badge>}
-              {item.fachbereiche && <Badge variant="light" color="teal">{item.fachbereiche}</Badge>}
-            </Group>
-            <Text size="sm" c="dimmed" className="mono">{item.guid}</Text>
-            {item.ergaenzung && <Text size="sm" mt={4} lineClamp={2} maw={900}>{item.ergaenzung}</Text>}
-          </div>
-          <Menu position="bottom-end" shadow="md">
-            <Menu.Target><ActionIcon variant="default" size="lg" aria-label={t("More")}><IconDots size={16} /></ActionIcon></Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item leftSection={<IconLink size={14} />} onClick={copyLink}>{t("Copy link")}</Menu.Item>
-              <Menu.Divider />
-              <Menu.Item data-edit leftSection={<IconTrash size={14} />} color="red" onClick={remove}>{t("Delete")}</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
-      </div>
-
-      <Tabs value={tab} onChange={setTab} className="detail-tabs" keepMounted>
-        <Tabs.List px="md">
-          <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
-          <Tabs.Tab value="usage">{t("Used by")} <Badge size="xs" variant="light" color="gray" ml={4}>{totalUsage}</Badge></Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel value="general" className="detail-panel">
-          <div className="form-page">
-            <DocumentForm guid={guid} inline />
-          </div>
-        </Tabs.Panel>
-
-        <Tabs.Panel value="usage" className="detail-panel">
-          <div className="form-page">
-            <Stack gap="md">
-              <div>
-                <Text size="sm" fw={600} mb="xs">{t("Use Cases")} <Text span c="dimmed" fw={400}>({usedByPurposes.length})</Text></Text>
-                {usedByPurposes.length === 0 && <Text c="dimmed" size="sm">{t("Not linked to any use case yet.")}</Text>}
-                <Stack gap={4}>
-                  {usedByPurposes.map((uc) => (
-                    <div key={uc.guid} className="list-card" onClick={() => openPurpose(uc.guid)} style={{ cursor: "pointer" }}>
-                      <Badge size="xs" variant="light" color="blue" leftSection={<IconTargetArrow size={10} />}>{t("Use Case")}</Badge>
-                      <Text size="sm" fw={500} truncate style={{ flex: 1 }}>{uc.name}</Text>
-                      <Text size="xs" c="dimmed" className="mono">{uc.guid.slice(0, 8)}</Text>
-                    </div>
-                  ))}
-                </Stack>
-              </div>
-
-              <div>
-                <Text size="sm" fw={600} mb="xs">{t("Processes")} <Text span c="dimmed" fw={400}>({usedByProcesses.length})</Text></Text>
-                {usedByProcesses.length === 0 && <Text c="dimmed" size="sm">{t("Not linked to any process yet.")}</Text>}
-                <Stack gap={4}>
-                  {usedByProcesses.map((pr) => (
-                    <div key={pr.guid} className="list-card" onClick={() => openProcess(pr.guid)} style={{ cursor: "pointer" }}>
-                      <Badge size="xs" variant="light" color="teal" leftSection={<IconRoute2 size={10} />}>{t("Process")}</Badge>
-                      <Text size="sm" fw={500} truncate style={{ flex: 1 }}>{pr.name}</Text>
-                      <Text size="xs" c="dimmed" className="mono">{pr.guid.slice(0, 8)}</Text>
-                    </div>
-                  ))}
-                </Stack>
-              </div>
-            </Stack>
-          </div>
-        </Tabs.Panel>
-      </Tabs>
     </div>
   );
 }
