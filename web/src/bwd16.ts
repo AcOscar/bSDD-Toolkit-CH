@@ -107,3 +107,19 @@ export function dtcSubcategoryText(dtc: string | null | undefined, subcategories
   const list = effectiveBwd16Subcategories(subcategories);
   return list.find((x) => x.code.trim().toUpperCase() === c3)?.label ?? "";
 }
+
+/** Combined display for 1-character BWD16 category, e.g. "O - Organisation und Administration". */
+export function dtcCategoryDisplay(dtc: string | null | undefined, categories?: Bwd16Category[] | null): string {
+  const c1 = dtcCode1(dtc);
+  if (!c1) return "";
+  const label = dtcCategoryText(dtc, categories);
+  return label ? `${c1} - ${label}` : c1;
+}
+
+/** Combined display for 3-character BWD16 classification, e.g. "V07 - Pläne Architektur und Konstruktion". */
+export function dtcSubcategoryDisplay(dtc: string | null | undefined, subcategories?: Bwd16Category[] | null): string {
+  const c3 = dtcCode3(dtc);
+  if (!c3) return "";
+  const label = dtcSubcategoryText(dtc, subcategories);
+  return label ? `${c3} - ${label}` : c3;
+}

@@ -21,7 +21,15 @@ import { askConfirm, askText } from "../../components/dialogs";
 import { specKey } from "../../components/LoinMatrix";
 import { editClassPopup, useClicks } from "../../components/popupEdit";
 import { Toggle } from "../../components/Toggle";
-import { PurposeForm, isPurposeDocumentRelation, isPurposeProcessRelation, type PurposeSection } from "../../forms/PurposeForm";
+import {
+  PurposeForm,
+  isPurposeDocumentRelation,
+  isPurposeInfoReqRelation,
+  isPurposeProcessRelation,
+  purposeCode,
+  purposeLabel,
+  type PurposeSection,
+} from "../../forms/PurposeForm";
 import { Split } from "../../layout/Split";
 import { attempt, notifyOk } from "../../notify";
 import { go, openClass } from "../../state/nav";
@@ -94,8 +102,15 @@ function PurposeList({ current }: { current: string | null }) {
     const f = filter.trim().toLowerCase();
     if (!f) return allPurposes;
     return allPurposes.filter((p) =>
-      [p.name, p.guid, p.description, p.process_owner, p.data_owner, p.waveware_modules]
-        .some((v) => (v ?? "").toLowerCase().includes(f)),
+      [
+        p.code,
+        p.name,
+        p.guid,
+        p.description,
+        p.results,
+        p.tools_data_models_formats,
+        ...(p.roles ?? []).flatMap((r) => [r.role, r.responsibilities]),
+      ].some((v) => (v ?? "").toLowerCase().includes(f)),
     );
   }, [allPurposes, filter]);
 
@@ -121,7 +136,7 @@ function PurposeList({ current }: { current: string | null }) {
 
   const remove = async (p: LoinEntry) => {
     if (allPurposes.length <= 1) return;
-    const ok = await askConfirm(t("Delete"), t("Delete '{{name}}' and its specifications?", { name: p.name }), t("Delete"), true);
+    const ok = await askConfirm(t("Delete"), t("Delete '{{name}}' and its specifications?", { name: purposeLabel(p) }), t("Delete"), true);
     if (ok && (await attempt(() => op("loin.remove", { kind: "purpose", guid: p.guid }).then(() => true))) && current === p.guid) {
       go("purposes", null, true);
     }
@@ -173,13 +188,11 @@ function PurposeList({ current }: { current: string | null }) {
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Text size="sm" truncate>{p.name}</Text>
+                <Text size="sm" truncate>{purposeCode(p)}</Text>
                 <Text size="xs" c="dimmed" truncate>
-                  {p.description
-                    ? p.description
-                    : p.process_owner
-                      ? p.process_owner
-                      : t("{{n}} milestones", { n: st.activeMilestones })}
+                  {p.name && p.name !== purposeCode(p)
+                    ? p.name
+                    : t("{{n}} milestones", { n: st.activeMilestones })}
                 </Text>
               </div>
               <Tooltip label={t("Used in {{n}} classes", { n: st.classCount })}>
@@ -243,7 +256,7 @@ function PurposeDetail({ guid }: { guid: string }) {
 
   const remove = async () => {
     if (purposes.length <= 1) return;
-    const ok = await askConfirm(t("Delete"), t("Delete '{{name}}' and its specifications?", { name: purpose.name }), t("Delete"), true);
+    const ok = await askConfirm(t("Delete"), t("Delete '{{name}}' and its specifications?", { name: purposeLabel(purpose) }), t("Delete"), true);
     if (ok && (await attempt(() => op("loin.remove", { kind: "purpose", guid }).then(() => true)))) {
       go("purposes", null, true);
     }
@@ -256,13 +269,17 @@ function PurposeDetail({ guid }: { guid: string }) {
 
   const formSections: [PurposeSection, string][] = [
     ["general", t("General")],
+    ["roles", t("Roles / Responsibilities")],
+    ["info_req", t("Information requirements")],
     ["processes", t("Processes")],
     ["documents", t("Documents")],
     ["relations", t("Relations")],
   ];
   const allProcesses = doc?.extras.processes ?? [];
   const allDocuments = doc?.extras.documents ?? [];
-  const procCount = (purpose.relations ?? []).filter((r) => isPurposeProcessRelation(r, allProcesses)).length;
+  const roleCount = (purpose.roles ?? []).length;
+  const infoReqCount = (purpose.relations ?? []).filter((r) => isPurposeInfoReqRelation(r, doc?.dictionary)).length;
+  const procCount = (purpose.relations ?? []).filter((r) => isPurposeProcessRelation(r, allProcesses, purposes)).length;
   const docCount = (purpose.relations ?? []).filter((r) => isPurposeDocumentRelation(r, allDocuments)).length;
 
   return (
@@ -272,13 +289,13 @@ function PurposeDetail({ guid }: { guid: string }) {
         <Group justify="space-between" align="flex-start" wrap="nowrap">
           <div style={{ minWidth: 0 }}>
             <Group gap={8}>
-              <Title order={3} style={{ wordBreak: "break-word" }}>{purpose.name}</Title>
+              <Title order={3} style={{ wordBreak: "break-word" }}>{purposeCode(purpose)}</Title>
               <Badge variant="light">{t("{{n}} milestones", { n: stats.activeMilestones })}</Badge>
               <Badge variant="outline" color="gray">{t("{{n}} classes", { n: stats.classCount })}</Badge>
-              {purpose.waveware_modules && <Badge variant="light" color="teal">{purpose.waveware_modules}</Badge>}
             </Group>
-            <Text size="sm" c="dimmed" className="mono">{purpose.guid}</Text>
-            {purpose.description && <Text size="sm" mt={4} lineClamp={2} maw={900}>{purpose.description}</Text>}
+            {purpose.name && purpose.name !== purposeCode(purpose) && <Text size="sm" fw={500} mt={2}>{purpose.name}</Text>}
+            <Text size="xs" c="dimmed" className="mono">{purpose.guid}</Text>
+            {purpose.description && <Text size="sm" c="dimmed" mt={4} lineClamp={2} maw={900}>{purpose.description}</Text>}
           </div>
           <Menu position="bottom-end" shadow="md">
             <Menu.Target><ActionIcon variant="default" size="lg" aria-label={t("More")}><IconDots size={16} /></ActionIcon></Menu.Target>
@@ -297,6 +314,8 @@ function PurposeDetail({ guid }: { guid: string }) {
           {formSections.map(([k, label]) => (
             <Tabs.Tab key={k} value={k}>
               {label}
+              {k === "roles" && <Badge size="xs" variant="light" color="gray" ml={4}>{roleCount}</Badge>}
+              {k === "info_req" && <Badge size="xs" variant="light" color="gray" ml={4}>{infoReqCount}</Badge>}
               {k === "processes" && <Badge size="xs" variant="light" color="gray" ml={4}>{procCount}</Badge>}
               {k === "documents" && <Badge size="xs" variant="light" color="gray" ml={4}>{docCount}</Badge>}
               {k === "relations" && <Badge size="xs" variant="light" color="gray" ml={4}>{(purpose.relations ?? []).length}</Badge>}

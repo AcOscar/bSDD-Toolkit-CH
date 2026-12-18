@@ -10,6 +10,7 @@ import { GOP, cpName } from "../model";
 import { attempt, notifyOk } from "../notify";
 import { op, useProject } from "../state/project";
 import { openUi, useUi } from "../state/ui";
+import { purposeLabel } from "../forms/PurposeForm";
 import type { BsddClass, ClassProperty, LoinActor, LoinEntry, LoinSpec, LoinState } from "../types";
 import { askConfirm, askText } from "./dialogs";
 import { editClassPopup, editClassPropertyPopup, editPropertyPopup } from "./popupEdit";
@@ -76,7 +77,7 @@ export function LoinEditor({ inline }: { inline?: boolean } = {}) {
         </Tabs.List>
         <Tabs.Panel value="selection" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
           <Group gap="sm" mb="sm" align="flex-end" wrap="wrap">
-            <Select label={t("Use Case")} data={purposes.map((x) => ({ value: x.guid, label: x.name }))} value={p} onChange={setPurpose} allowDeselect={false} w={220} />
+            <Select label={t("Use Case")} data={purposes.map((x) => ({ value: x.guid, label: purposeLabel(x) }))} value={p} onChange={setPurpose} allowDeselect={false} w={280} searchable />
             <Select
               label={t("Milestone")}
               data={milestones.map((x) => ({ value: x.guid, label: p && !active.has(specKey(p, x.guid)) ? `${x.name} · ${t("not in matrix")}` : x.name }))}
@@ -514,7 +515,7 @@ function EntryList({ kind, title, items }: { kind: "purpose" | "milestone"; titl
       <Group justify="space-between"><Text fw={600}>{title}</Text><ActionIcon variant="light" aria-label={t("Add")} onClick={add}><IconPlus size={16} /></ActionIcon></Group>
       {items.map((x, i) => (
         <Group key={x.guid} gap={4} wrap="nowrap">
-          <Text size="sm" style={{ flex: 1 }} truncate>{x.name}</Text>
+          <Text size="sm" style={{ flex: 1 }} truncate>{kind === "purpose" ? purposeLabel(x) : x.name}</Text>
           {kind === "milestone" && (
             <DayField size="xs" value={x.date} onChange={(v) => attempt(() => op("loin.set_milestone_date", { guid: x.guid, date: v ? `${v}T00:00:00` : null }))} w={150} />
           )}

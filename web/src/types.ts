@@ -23,21 +23,27 @@ export interface PropertyRelation {
   OwnedUri?: string;
 }
 
+export type ProcessTargetKind = "purpose" | "process" | "gop" | "class_property" | "document" | "info_req";
+
 export interface PurposeRelation {
   RelationType: string;
   RelatedPurposeUri: string;
   RelatedPurposeName?: string;
-  RelatedTargetKind?: "purpose" | "process" | "document";
+  RelatedTargetKind?: ProcessTargetKind;
+  AttributeInfo?: string;
+  Requirement?: string;
+  DataSource?: string;
   OwnedUri?: string;
 }
-
-export type ProcessTargetKind = "purpose" | "process" | "gop" | "class_property" | "document";
 
 export interface ProcessRelation {
   RelationType: string;
   RelatedProcessUri: string;
   RelatedProcessName?: string;
   RelatedTargetKind?: ProcessTargetKind;
+  AttributeInfo?: string;
+  Requirement?: string;
+  DataSource?: string;
   OwnedUri?: string;
 }
 
@@ -107,19 +113,25 @@ export interface Dictionary {
   [key: string]: any;
 }
 
+export interface PurposeRole {
+  role: string;
+  responsibilities: string;
+}
+
 export interface LoinEntry {
   guid: string;
+  code?: string | null;
   name: string;
   description?: string | null;
-  process_owner?: string | null;
-  data_owner?: string | null;
   trigger?: string | null;
   target_benefit?: string | null;
+  results?: string | null;
+  tools_data_models_formats?: string | null;
   short_process?: string | null;
-  waveware_modules?: string | null;
   operational_data_maintenance?: string | null;
   interfaces?: string | null;
   normative_basis?: string | null;
+  roles?: PurposeRole[];
   relations?: PurposeRelation[];
   date?: string | null;
 }

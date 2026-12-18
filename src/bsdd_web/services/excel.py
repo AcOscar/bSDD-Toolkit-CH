@@ -60,9 +60,22 @@ def _target_kind_label(kind: str, lang: str) -> str:
         "document": "Document",
         "gop": "Group of properties",
         "class_property": "Class property",
+        "info_req": "Not linked",
         "external": "External",
     }
     return t(mapping.get(kind, "External"), lang)
+
+
+def _purpose_code(uc: dict[str, Any]) -> str:
+    return (uc.get("code") or uc.get("name") or "").strip()
+
+
+def _purpose_label(uc: dict[str, Any]) -> str:
+    code = (uc.get("code") or "").strip()
+    name = (uc.get("name") or "").strip()
+    if code and name and code != name:
+        return f"{code} – {name}"
+    return code or name or str(uc.get("guid") or "")
 
 
 def _link_context(d: BsddDictionary, extras: Extras) -> dict[str, Any]:
@@ -98,7 +111,7 @@ def _link_context(d: BsddDictionary, extras: Extras) -> dict[str, Any]:
                 _add_unique(uc_to_procs[ug], process_by_guid[uri])
                 _add_unique(proc_to_ucs[uri], uc)
             elif uri in doc_by_guid:
-                label = f"{uc.get('name') or ug}"
+                label = _purpose_label(uc)
                 if label not in doc_used_by[uri]:
                     doc_used_by[uri].append(label)
 
@@ -165,46 +178,82 @@ def _resolve_relation_target(
 
     if uri in lctx["purpose_by_guid"]:
         tkind = "purpose"
-        name = lctx["purpose_by_guid"][uri].get("name") or name or uri
+        name = _purpose_label(lctx["purpose_by_guid"][uri]) or name or uri
     elif uri in lctx["process_by_guid"]:
         tkind = "process"
         name = lctx["process_by_guid"][uri].get("name") or name or uri
     elif uri in lctx["doc_by_guid"]:
         tkind = "document"
         name = document_display_name(lctx["doc_by_guid"][uri])
+    elif tkind == "info_req" or (not uri and rel.get("AttributeInfo")):
+        tkind = "info_req"
+        name = str(rel.get("AttributeInfo") or "")
     elif tkind in ("gop", "class_property"):
-        name = name or uri
+        attr_info = str(rel.get("AttributeInfo") or "").strip()
+        target_label = name or uri
+        name = f"{attr_info} → {target_label}" if attr_info else target_label
     else:
         tkind = tkind or "external"
         name = name or uri
     return rtype, tkind, name, uri
 
 
-def _resolve_process_demand_rows(
+def _resolve_info_req_rows(
     d: BsddDictionary,
     resolve,
-    pr: dict[str, Any],
+    entry: dict[str, Any],
+    owner_kind: str,
     class_by_code: dict[str, BsddClass],
 ) -> list[dict[str, str]]:
-    """Expand a process's GOP / ClassProperty relations into structured demand rows."""
+    """Expand a Use Case or Process's Information Requirements (linked or unlinked) into structured rows."""
+    uk = "RelatedProcessUri" if owner_kind == "process" else "RelatedPurposeUri"
+    nk = "RelatedProcessName" if owner_kind == "process" else "RelatedPurposeName"
     rows: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for rel in pr.get("relations") or []:
-        uri = str(rel.get("RelatedProcessUri") or "")
+    seen: set[tuple[str, str, str]] = set()
+    for rel in entry.get("relations") or []:
+        uri = str(rel.get(uk) or "").strip()
         tkind = str(rel.get("RelatedTargetKind") or "")
+        attr_info = str(rel.get("AttributeInfo") or "").strip()
+        req = str(rel.get("Requirement") or "").strip()
+        src = str(rel.get("DataSource") or "").strip()
         if not uri:
+            if not attr_info:
+                continue
+            key = ("info_req", "", attr_info)
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(
+                {
+                    "attribute_info": attr_info,
+                    "kind": "info_req",
+                    "class_name": "",
+                    "pset": "",
+                    "property": "",
+                    "requirement": req,
+                    "data_source": src,
+                    "datatype": "",
+                    "unit": "",
+                    "values": "",
+                    "definition": "",
+                }
+            )
             continue
         if tkind == "gop" or (uri in class_by_code and class_by_code[uri].ClassType == GOP):
-            if ("gop", uri) in seen:
+            key = ("gop", uri, attr_info)
+            if key in seen:
                 continue
-            seen.add(("gop", uri))
+            seen.add(key)
             gop = class_by_code.get(uri)
             rows.append(
                 {
+                    "attribute_info": attr_info,
                     "kind": "gop",
                     "class_name": "",
-                    "pset": gop.Name if gop else (rel.get("RelatedProcessName") or uri),
+                    "pset": gop.Name if gop else (rel.get(nk) or uri),
                     "property": "",
+                    "requirement": req,
+                    "data_source": src,
                     "datatype": "",
                     "unit": "",
                     "values": "",
@@ -217,18 +266,22 @@ def _resolve_process_demand_rows(
             cp = next((x for x in cls.ClassProperties if x.Code == cp_code), None) if cls else None
             if not (tkind == "class_property" or cp is not None):
                 continue
-            if ("class_property", uri) in seen:
+            key = ("class_property", uri, attr_info)
+            if key in seen:
                 continue
-            seen.add(("class_property", uri))
+            seen.add(key)
             prop = resolve.property(cp) if cp else None
             values = (cp.AllowedValues if cp else None) or (prop.AllowedValues if prop else [])
             unit = (cp.Unit if cp else None) or (", ".join(prop.Units) if prop and prop.Units else "")
             rows.append(
                 {
+                    "attribute_info": attr_info,
                     "kind": "class_property",
                     "class_name": cls.Name if cls else cls_code,
                     "pset": (cp.PropertySet or "") if cp else "",
-                    "property": (prop.Name if prop else cp.Code) if cp else (rel.get("RelatedProcessName") or cp_code),
+                    "property": (prop.Name if prop else cp.Code) if cp else (rel.get(nk) or cp_code),
+                    "requirement": req,
+                    "data_source": src,
                     "datatype": ((prop.DataType if prop else None) or "") if cp else "",
                     "unit": unit or "",
                     "values": "; ".join(v.Code for v in values) if values else "",
@@ -236,6 +289,11 @@ def _resolve_process_demand_rows(
                 }
             )
     return rows
+
+
+def _fmt_info_req_summary(label: str, req: str, src: str) -> str:
+    meta = ", ".join(x for x in (req, src) if x)
+    return f"{label} ({meta})" if meta else label
 
 
 def _style_flat_table(sheet: Worksheet, builder: "_Builder", headers: list[str], rows: list[list[Any]], table_name: str) -> None:
@@ -468,13 +526,17 @@ def _append_documents_sheet(
 def _append_use_cases_sheets(
     wb: Workbook,
     builder: _Builder,
+    d: BsddDictionary,
     extras: Extras,
     lctx: dict[str, Any],
     guids: list[str] | None = None,
     *,
     first_sheet: Worksheet | None = None,
+    include_info_req_sheet: bool = True,
+    include_roles_sheet: bool = True,
     include_relations_sheet: bool = False,
     include_linked_documents_sheet: bool = False,
+    info_req_sheet_title: str = "Information requirements",
 ) -> int:
     lang = builder.lang
     purposes = lctx["purposes"]
@@ -487,58 +549,122 @@ def _append_use_cases_sheets(
         ws.title = builder.sheet_name(t("Use Cases", lang))
 
     headers = [
+        t("Code", lang),
         t("Name", lang),
         t("Description", lang),
-        t("Process owner", lang),
-        t("Data owner", lang),
         t("Trigger", lang),
         t("Target benefit", lang),
+        t("Results", lang),
+        t("Tools / Data / Models / Formats", lang),
         t("Short process", lang),
-        t("Waveware modules", lang),
         t("Operational data maintenance", lang),
         t("Interfaces", lang),
         t("Normative basis", lang),
+        t("Roles / Responsibilities", lang),
         t("Processes", lang),
+        t("Use Cases", lang),
         t("Documents", lang),
+        t("Information requirements", lang),
+        t("Groups of properties", lang),
+        t("Class properties", lang),
         t("Relations", lang),
         t("Milestones (LOIN)", lang),
         t("Classes (LOIN)", lang),
         t("GUID", lang),
     ]
     rows: list[list[Any]] = []
+    role_rows: list[list[Any]] = []
+    info_req_rows: list[list[Any]] = []
     rel_rows: list[list[Any]] = []
     linked_doc_guids: list[str] = []
 
     for uc in purposes:
         ug = uc.get("guid") or ""
-        uc_name = uc.get("name") or ""
+        uc_code = _purpose_code(uc)
+        uc_name = (uc.get("name") or "").strip()
+        uc_label = _purpose_label(uc)
         linked_procs = [p.get("name") or p.get("guid") or "" for p in lctx["uc_to_procs"].get(ug, [])]
+        linked_ucs: list[str] = []
         linked_docs: list[str] = []
         rel_summary: list[str] = []
         for rel in uc.get("relations") or []:
             rtype, tkind, tname, turi = _resolve_relation_target(rel, "purpose", lctx)
             rel_summary.append(f"{rtype}: {tname}")
-            rel_rows.append([uc_name, rtype, _target_kind_label(tkind, lang), tname, turi])
+            rel_rows.append([uc_label, rtype, _target_kind_label(tkind, lang), tname, turi])
+            if tkind == "purpose" and tname not in linked_ucs:
+                linked_ucs.append(tname)
             if tkind == "document":
                 if tname not in linked_docs:
                     linked_docs.append(tname)
                 if turi in lctx["doc_by_guid"] and turi not in linked_doc_guids:
                     linked_doc_guids.append(turi)
+
+        role_summary: list[str] = []
+        for r_item in uc.get("roles") or []:
+            role_txt = str(r_item.get("role") or "").strip()
+            resp_txt = str(r_item.get("responsibilities") or "").strip()
+            if not role_txt and not resp_txt:
+                continue
+            role_rows.append([uc_code, uc_name, role_txt, resp_txt])
+            role_summary.append(f"{role_txt}: {resp_txt}" if role_txt and resp_txt else (role_txt or resp_txt))
+
+        uc_info_reqs = _resolve_info_req_rows(d, builder.resolve, uc, "purpose", lctx["class_by_code"])
+        info_summary = [
+            _fmt_info_req_summary(
+                item["attribute_info"] or item["property"] or item["pset"],
+                item["requirement"],
+                item["data_source"],
+            )
+            for item in uc_info_reqs
+        ]
+        gops = [_fmt_info_req_summary(item["pset"], item["requirement"], item["data_source"]) for item in uc_info_reqs if item["kind"] == "gop"]
+        cps = [
+            _fmt_info_req_summary(
+                f"{item['class_name']} › {item['pset']} › {item['property']}" if item["pset"] else f"{item['class_name']} › {item['property']}",
+                item["requirement"],
+                item["data_source"],
+            )
+            for item in uc_info_reqs
+            if item["kind"] == "class_property"
+        ]
+        for item in uc_info_reqs:
+            info_req_rows.append(
+                [
+                    uc_label,
+                    item["attribute_info"],
+                    _target_kind_label(item["kind"], lang),
+                    item["class_name"],
+                    item["pset"],
+                    item["property"],
+                    item["requirement"],
+                    item["data_source"],
+                    item["datatype"],
+                    item["unit"],
+                    item["values"],
+                    item["definition"],
+                ]
+            )
+
         rows.append(
             [
+                uc_code,
                 uc_name,
                 uc.get("description") or "",
-                uc.get("process_owner") or "",
-                uc.get("data_owner") or "",
                 uc.get("trigger") or "",
                 uc.get("target_benefit") or "",
+                uc.get("results") or "",
+                uc.get("tools_data_models_formats") or "",
                 uc.get("short_process") or "",
-                uc.get("waveware_modules") or "",
                 uc.get("operational_data_maintenance") or "",
                 uc.get("interfaces") or "",
                 uc.get("normative_basis") or "",
+                "\n".join(role_summary),
                 "\n".join(linked_procs),
+                "\n".join(linked_ucs),
                 "\n".join(linked_docs),
+                "\n".join(info_summary),
+                "\n".join(gops),
+                "\n".join(cps),
                 "\n".join(rel_summary),
                 ", ".join(lctx["uc_milestones"].get(ug, [])),
                 ", ".join(lctx["uc_classes"].get(ug, [])),
@@ -546,6 +672,34 @@ def _append_use_cases_sheets(
             ]
         )
     _style_flat_table(ws, builder, headers, rows, "UseCases")
+
+    if include_roles_sheet and role_rows:
+        roles_ws = wb.create_sheet(builder.sheet_name(t("Roles / Responsibilities", lang)))
+        roles_headers = [
+            t("Code", lang),
+            t("Use Case", lang),
+            t("Role", lang),
+            t("Responsibilities", lang),
+        ]
+        _style_flat_table(roles_ws, builder, roles_headers, role_rows, "UseCaseRoles")
+
+    if include_info_req_sheet and info_req_rows:
+        ir_ws = wb.create_sheet(builder.sheet_name(t(info_req_sheet_title, lang)))
+        ir_headers = [
+            t("Use Case", lang),
+            t("Attribute / Information", lang),
+            t("Kind", lang),
+            t("Class", lang),
+            t("PropertySet", lang),
+            t("Property", lang),
+            t("Requirement", lang),
+            t("Data source", lang),
+            t("Datatype", lang),
+            t("Unit", lang),
+            t("Values", lang),
+            t("Definition", lang),
+        ]
+        _style_flat_table(ir_ws, builder, ir_headers, info_req_rows, "UseCaseInfoReq")
 
     if include_relations_sheet and rel_rows:
         rel_ws = wb.create_sheet(builder.sheet_name(t("Relations", lang)))
@@ -576,7 +730,7 @@ def _append_processes_sheets(
     include_demand_sheet: bool = True,
     include_relations_sheet: bool = False,
     include_linked_documents_sheet: bool = False,
-    demand_sheet_title: str = "Demand",
+    demand_sheet_title: str = "Information requirements",
 ) -> int:
     lang = builder.lang
     processes = lctx["processes"]
@@ -595,6 +749,7 @@ def _append_processes_sheets(
         t("Short process", lang),
         t("Use Cases", lang),
         t("Documents", lang),
+        t("Information requirements", lang),
         t("Groups of properties", lang),
         t("Class properties", lang),
         t("Relations", lang),
@@ -609,7 +764,7 @@ def _append_processes_sheets(
         pg = pr.get("guid") or ""
         pr_name = pr.get("name") or ""
         aris = pr.get("aris_process") or ""
-        linked_ucs = [u.get("name") or u.get("guid") or "" for u in lctx["proc_to_ucs"].get(pg, [])]
+        linked_ucs = [_purpose_label(u) for u in lctx["proc_to_ucs"].get(pg, [])]
         linked_docs: list[str] = []
         rel_summary: list[str] = []
         for rel in pr.get("relations") or []:
@@ -622,10 +777,22 @@ def _append_processes_sheets(
                 if turi in lctx["doc_by_guid"] and turi not in linked_doc_guids:
                     linked_doc_guids.append(turi)
 
-        pr_demand = _resolve_process_demand_rows(d, builder.resolve, pr, lctx["class_by_code"])
-        gops = [item["pset"] for item in pr_demand if item["kind"] == "gop"]
+        pr_demand = _resolve_info_req_rows(d, builder.resolve, pr, "process", lctx["class_by_code"])
+        info_summary = [
+            _fmt_info_req_summary(
+                item["attribute_info"] or item["property"] or item["pset"],
+                item["requirement"],
+                item["data_source"],
+            )
+            for item in pr_demand
+        ]
+        gops = [_fmt_info_req_summary(item["pset"], item["requirement"], item["data_source"]) for item in pr_demand if item["kind"] == "gop"]
         cps = [
-            f"{item['class_name']} › {item['pset']} › {item['property']}" if item["pset"] else f"{item['class_name']} › {item['property']}"
+            _fmt_info_req_summary(
+                f"{item['class_name']} › {item['pset']} › {item['property']}" if item["pset"] else f"{item['class_name']} › {item['property']}",
+                item["requirement"],
+                item["data_source"],
+            )
             for item in pr_demand
             if item["kind"] == "class_property"
         ]
@@ -634,10 +801,13 @@ def _append_processes_sheets(
                 [
                     pr_name,
                     aris,
+                    item["attribute_info"],
                     _target_kind_label(item["kind"], lang),
                     item["class_name"],
                     item["pset"],
                     item["property"],
+                    item["requirement"],
+                    item["data_source"],
                     item["datatype"],
                     item["unit"],
                     item["values"],
@@ -653,6 +823,7 @@ def _append_processes_sheets(
                 pr.get("short_process") or "",
                 "\n".join(linked_ucs),
                 "\n".join(linked_docs),
+                "\n".join(info_summary),
                 "\n".join(gops),
                 "\n".join(cps),
                 "\n".join(rel_summary),
@@ -667,16 +838,19 @@ def _append_processes_sheets(
         dem_headers = [
             t("Process", lang),
             t("ARIS process", lang),
+            t("Attribute / Information", lang),
             t("Kind", lang),
             t("Class", lang),
             t("PropertySet", lang),
             t("Property", lang),
+            t("Requirement", lang),
+            t("Data source", lang),
             t("Datatype", lang),
             t("Unit", lang),
             t("Values", lang),
             t("Definition", lang),
         ]
-        _style_flat_table(dem_ws, builder, dem_headers, demand_rows, "ProcessDemand")
+        _style_flat_table(dem_ws, builder, dem_headers, demand_rows, "ProcessInfoReq")
 
     if include_relations_sheet and rel_rows:
         rel_ws = wb.create_sheet(builder.sheet_name(t("Relations", lang)))
@@ -737,9 +911,25 @@ def export_excel(
     if extras is not None and (include_use_cases or include_processes or include_documents):
         lctx = _link_context(d, extras)
         if include_use_cases:
-            _append_use_cases_sheets(wb, builder, extras, lctx)
+            _append_use_cases_sheets(
+                wb,
+                builder,
+                d,
+                extras,
+                lctx,
+                include_info_req_sheet=True,
+                info_req_sheet_title="Use Case Information requirements",
+            )
         if include_processes:
-            _append_processes_sheets(wb, builder, d, extras, lctx, include_demand_sheet=True, demand_sheet_title="Process Demand")
+            _append_processes_sheets(
+                wb,
+                builder,
+                d,
+                extras,
+                lctx,
+                include_demand_sheet=True,
+                demand_sheet_title="Process Information requirements",
+            )
         if include_documents:
             _append_documents_sheet(wb, builder, extras, lctx)
 
@@ -754,7 +944,7 @@ def export_use_cases_excel(
     lang: str = "en",
     guids: list[str] | None = None,
 ) -> tuple[bytes, int]:
-    """Export Use Cases (with Relations and linked Documents) as an Excel workbook."""
+    """Export Use Cases (with Information requirements, Relations and linked Documents) as an Excel workbook."""
     lctx = _link_context(d, extras)
     purposes = lctx["purposes"] if guids is None else [p for p in lctx["purposes"] if p.get("guid") in set(guids)]
     if not purposes:
@@ -764,12 +954,15 @@ def export_use_cases_excel(
     count = _append_use_cases_sheets(
         wb,
         builder,
+        d,
         extras,
         lctx,
         guids=guids,
         first_sheet=wb.active,
+        include_info_req_sheet=True,
         include_relations_sheet=True,
         include_linked_documents_sheet=True,
+        info_req_sheet_title="Information requirements",
     )
     buf = io.BytesIO()
     wb.save(buf)
@@ -781,9 +974,10 @@ def export_use_cases_json(
     extras: Extras,
     guids: list[str] | None = None,
 ) -> tuple[bytes, int]:
-    """Export Use Cases (with resolved links & referenced documents) as JSON."""
+    """Export Use Cases (with resolved links, information requirements & referenced documents) as JSON."""
     lctx = _link_context(d, extras)
     c1_map, c3_map = _bwd16_maps(extras)
+    resolve = resolver_for(d)
     purposes = lctx["purposes"] if guids is None else [p for p in lctx["purposes"] if p.get("guid") in set(guids)]
     if not purposes:
         raise ValueError("No use cases selected")
@@ -796,10 +990,15 @@ def export_use_cases_json(
             {"guid": p["guid"], "name": p.get("name") or "", "aris_process": p.get("aris_process") or ""}
             for p in lctx["uc_to_procs"].get(ug, [])
         ]
+        linked_ucs = []
         linked_docs = []
         for rel in uc.get("relations") or []:
             uri = rel.get("RelatedPurposeUri")
-            if uri in lctx["doc_by_guid"]:
+            if uri in lctx["purpose_by_guid"]:
+                other = lctx["purpose_by_guid"][uri]
+                if not any(x["guid"] == other["guid"] for x in linked_ucs):
+                    linked_ucs.append({"guid": other["guid"], "code": _purpose_code(other), "name": other.get("name") or ""})
+            elif uri in lctx["doc_by_guid"]:
                 doc = lctx["doc_by_guid"][uri]
                 dtc = str(doc.get("dtc") or "")
                 c1, c3 = _bwd16_code1(dtc), _bwd16_code3(dtc)
@@ -812,6 +1011,8 @@ def export_use_cases_json(
                 }
                 linked_docs.append({"guid": doc["guid"], "dtc": dtc, "dokumentart": doc.get("dokumentart") or ""})
                 referenced_docs[doc["guid"]] = enriched_doc
+        entry["linked_use_cases"] = linked_ucs
+        entry["information_requirements"] = _resolve_info_req_rows(d, resolve, uc, "purpose", lctx["class_by_code"])
         entry["linked_documents"] = linked_docs
         entry["loin_milestones"] = lctx["uc_milestones"].get(ug, [])
         entry["loin_classes"] = lctx["uc_classes"].get(ug, [])
@@ -837,7 +1038,7 @@ def export_processes_excel(
     lang: str = "en",
     guids: list[str] | None = None,
 ) -> tuple[bytes, int]:
-    """Export Processes (with Demand, Relations and linked Documents) as an Excel workbook."""
+    """Export Processes (with Information requirements, Relations and linked Documents) as an Excel workbook."""
     lctx = _link_context(d, extras)
     processes = lctx["processes"] if guids is None else [p for p in lctx["processes"] if p.get("guid") in set(guids)]
     if not processes:
@@ -855,7 +1056,7 @@ def export_processes_excel(
         include_demand_sheet=True,
         include_relations_sheet=True,
         include_linked_documents_sheet=True,
-        demand_sheet_title="Demand",
+        demand_sheet_title="Information requirements",
     )
     buf = io.BytesIO()
     wb.save(buf)
@@ -867,7 +1068,7 @@ def export_processes_json(
     extras: Extras,
     guids: list[str] | None = None,
 ) -> tuple[bytes, int]:
-    """Export Processes (with resolved Use Cases, Demand details and linked Documents) as JSON."""
+    """Export Processes (with resolved Use Cases, Information requirements and linked Documents) as JSON."""
     lctx = _link_context(d, extras)
     c1_map, c3_map = _bwd16_maps(extras)
     resolve = resolver_for(d)
@@ -880,10 +1081,10 @@ def export_processes_json(
         pg = pr.get("guid") or ""
         entry = dict(pr)
         entry["linked_use_cases"] = [
-            {"guid": u["guid"], "name": u.get("name") or ""}
+            {"guid": u["guid"], "code": _purpose_code(u), "name": u.get("name") or ""}
             for u in lctx["proc_to_ucs"].get(pg, [])
         ]
-        entry["demand"] = _resolve_process_demand_rows(d, resolve, pr, lctx["class_by_code"])
+        entry["information_requirements"] = _resolve_info_req_rows(d, resolve, pr, "process", lctx["class_by_code"])
         linked_docs = []
         for rel in pr.get("relations") or []:
             uri = rel.get("RelatedProcessUri")

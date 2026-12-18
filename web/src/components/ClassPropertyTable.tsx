@@ -1,6 +1,6 @@
 import { ActionIcon, Anchor, Badge, Group, Tooltip } from "@mantine/core";
 import { useReadOnly } from "../state/readonly";
-import { IconCheck, IconClipboard, IconCopy, IconEdit, IconLink, IconListSearch, IconLock, IconPlus, IconRefresh, IconRoute2, IconTrash } from "@tabler/icons-react";
+import { IconCheck, IconClipboard, IconCopy, IconEdit, IconLink, IconListSearch, IconLock, IconPlus, IconRefresh, IconRoute2, IconTargetArrow, IconTrash } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setGraphDrag } from "../graph/dnd";
@@ -8,10 +8,11 @@ import { classId, idForUri, propId } from "../graph/model";
 import { copyClassProperties, readClip } from "../clipboard";
 import { GOP, cpKey, cpName, effectiveValues, inheritanceParent, inheritedKeys, linkedGop, resolveProperty } from "../model";
 import { attempt, notifyError, notifyOk } from "../notify";
-import { openProcess } from "../state/nav";
+import { openProcess, openPurpose } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { openUi } from "../state/ui";
-import type { ClassProperty, ProcessEntry } from "../types";
+import { purposeCode, purposeLabel } from "../forms/PurposeForm";
+import type { ClassProperty, LoinEntry, ProcessEntry } from "../types";
 import { divider, useContextMenu, type MenuItem } from "./ContextMenu";
 import { askConfirm } from "./dialogs";
 import { useListSelection } from "./useListSelection";
@@ -32,6 +33,7 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
   const d = doc?.dictionary;
 
   const allProcesses = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
+  const allPurposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
   const processesByCp = useMemo(() => {
     const map = new Map<string, ProcessEntry[]>();
     if (!cls) return map;
@@ -48,7 +50,23 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
     }
     return map;
   }, [cls, allProcesses]);
-  const showProcesses = allProcesses.length > 0;
+  const purposesByCp = useMemo(() => {
+    const map = new Map<string, LoinEntry[]>();
+    if (!cls) return map;
+    const prefix = `${cls.Code}/`;
+    for (const uc of allPurposes) {
+      for (const rel of uc.relations ?? []) {
+        const ref = rel.RelatedPurposeUri ?? "";
+        if (!ref.startsWith(prefix)) continue;
+        const cpCode = ref.slice(prefix.length);
+        const list = map.get(cpCode) ?? [];
+        if (!list.some((x) => x.guid === uc.guid)) list.push(uc);
+        map.set(cpCode, list);
+      }
+    }
+    return map;
+  }, [cls, allPurposes]);
+  const showProcesses = allProcesses.length > 0 || purposesByCp.size > 0;
 
   const rows = useMemo(() => {
     if (!cls || !d) return [];
@@ -58,6 +76,7 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
       const prop = resolveProperty(idx, d, cp);
       const { values, inherited } = effectiveValues(idx, d, cp);
       const processes = processesByCp.get(cp.Code) ?? [];
+      const purposes = purposesByCp.get(cp.Code) ?? [];
       return {
         cp,
         name: cpName(idx, d, cp),
@@ -65,6 +84,7 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
         unit: cp.Unit ?? "",
         values: values.map((v) => v.Value).join("; "),
         processes,
+        purposes,
         inherited: inherited && values.length > 0,
         linked: !!(cp.PropertySet && cls.ClassType !== GOP && linkedGop(idx, d, cls, cp.PropertySet)),
         fromParent: fromParent.has(cpKey(d, cp)),
@@ -79,13 +99,13 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
           type: r.type,
           unit: r.unit,
           values: r.values,
-          processes: r.processes.map((p) => p.name).join(", "),
+          processes: [...r.processes.map((p) => p.name), ...r.purposes.map((u) => purposeLabel(u))].join(", "),
           required: r.cp.IsRequired ? "1" : "0",
         })[sort.key];
       mapped.sort((a, b) => key(a).localeCompare(key(b)) * sort.dir);
     }
     return mapped;
-  }, [cls, d, doc, idx, pset, sort, processesByCp]);
+  }, [cls, d, doc, idx, pset, sort, processesByCp, purposesByCp]);
 
   const keys = rows.map((r) => r.cp.Code);
   const sel = useListSelection(keys);
@@ -194,7 +214,7 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
                 {header("type", t("Datatype"), 80)}
                 {header("unit", t("Unit"), 60)}
                 {header("values", t("Values"))}
-                {showProcesses && header("processes", t("Processes"), "16%")}
+                {showProcesses && header("processes", t("Processes / Use Cases"), "16%")}
                 {header("required", t("Required"), 64)}
               </tr>
             </thead>
@@ -228,8 +248,8 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
                   <td title={r.unit}>{r.unit}</td>
                   <td title={r.values} style={r.inherited ? { opacity: 0.55, fontStyle: "italic" } : undefined}>{r.values}</td>
                   {showProcesses && (
-                    <td title={r.processes.map((p) => p.name).join(", ")}>
-                      {r.processes.length > 0 && (
+                    <td title={[...r.processes.map((p) => p.name), ...r.purposes.map((u) => purposeLabel(u))].join(", ")}>
+                      {(r.processes.length > 0 || r.purposes.length > 0) && (
                         <Group gap={4} wrap="nowrap" style={{ overflow: "hidden" }}>
                           {r.processes.map((pr) => (
                             <Anchor
@@ -244,6 +264,23 @@ export function ClassPropertyTable({ classCode, pset, title }: { classCode: stri
                             >
                               <Badge size="xs" variant="light" color="teal" leftSection={<IconRoute2 size={10} />} style={{ cursor: "pointer" }}>
                                 {pr.name}
+                              </Badge>
+                            </Anchor>
+                          ))}
+                          {r.purposes.map((uc) => (
+                            <Anchor
+                              key={uc.guid}
+                              size="xs"
+                              title={purposeLabel(uc)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openPurpose(uc.guid);
+                              }}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              style={{ display: "inline-flex", alignItems: "center", gap: 3, whiteSpace: "nowrap" }}
+                            >
+                              <Badge size="xs" variant="light" color="blue" leftSection={<IconTargetArrow size={10} />} style={{ cursor: "pointer" }}>
+                                {purposeCode(uc)}
                               </Badge>
                             </Anchor>
                           ))}

@@ -24,8 +24,8 @@ export function ExportPage() {
 
   const formats: { kind: ExportKind; title: string; text: string; icon: React.ReactNode; color: string; tag: string }[] = [
     { kind: "excel", title: "Excel", text: t("Classes, properties and class properties as spreadsheet — optionally including use cases, processes and documents."), icon: <IconFileSpreadsheet size={26} />, color: "green", tag: ".xlsx" },
-    { kind: "use-cases", title: t("Use Cases"), text: t("Export all or selected use cases with all fields, linked processes, documents, relations and LOIN references."), icon: <IconTargetArrow size={26} />, color: "cyan", tag: ".xlsx / .json" },
-    { kind: "processes", title: t("Processes"), text: t("Export all or selected processes with ARIS process, demand (property sets & class properties), use cases and documents."), icon: <IconRoute2 size={26} />, color: "grape", tag: ".xlsx / .json" },
+    { kind: "use-cases", title: t("Use Cases"), text: t("Export all or selected use cases with all fields, information requirements, linked processes, documents, relations and LOIN references."), icon: <IconTargetArrow size={26} />, color: "cyan", tag: ".xlsx / .json" },
+    { kind: "processes", title: t("Processes"), text: t("Export all or selected processes with ARIS process, information requirements (property sets & class properties), use cases and documents."), icon: <IconRoute2 size={26} />, color: "grape", tag: ".xlsx / .json" },
     { kind: "ids", title: "IDS", text: t("Information Delivery Specification to check IFC models against the dictionary."), icon: <IconChecklist size={26} />, color: "blue", tag: ".ids" },
     { kind: "iso23386", title: "ISO 23386", text: t("Data templates in the ISO 23386 / 12006-3 exchange format."), icon: <IconFileCode size={26} />, color: "indigo", tag: ".xml" },
     { kind: "iso7817", title: "ISO 7817-3", text: t("Level of Information Need specifications."), icon: <IconListCheck size={26} />, color: "teal", tag: ".xml" },

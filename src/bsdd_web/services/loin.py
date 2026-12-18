@@ -42,7 +42,7 @@ def spec_key(purpose_guid: str, milestone_guid: str) -> str:
 
 def default_state() -> dict[str, Any]:
     return {
-        "purposes": [{"guid": _guid(), "name": DEFAULT_PURPOSE_NAME}],
+        "purposes": [{"guid": _guid(), "code": DEFAULT_PURPOSE_NAME, "name": DEFAULT_PURPOSE_NAME}],
         "milestones": [{"guid": _guid(), "name": DEFAULT_MILESTONE_NAME, "date": None}],
         "providing_actor": None,
         "receiving_actor": None,
@@ -414,13 +414,16 @@ def build_loin_xml(state: dict[str, Any], d: BsddDictionary, keys: list[str] | N
                         definition=DtMultiLangText(language="en", text=bsdd_class.Definition or ""),
                     ),
                 )
+            p_code = (purpose.get("code") or "").strip()
+            p_name = (purpose.get("name") or "").strip()
+            p_label = f"{p_code} – {p_name}" if p_code and p_name and p_code != p_name else (p_code or p_name)
             specs.append(
                 LoinSpecification(
-                    name=f"{purpose['name']} – {milestone['name']}",
+                    name=f"{p_label} – {milestone['name']}",
                     guid=uuid.UUID(spec_state["guid"]),
                     prerequisites=LoinPrerequisites(
                         guid=uuid.uuid4(),
-                        purpose=LoinPurpose(guid=uuid.UUID(purpose["guid"]), names=[DtMultiLangText(language="en", text=purpose["name"])]),
+                        purpose=LoinPurpose(guid=uuid.UUID(purpose["guid"]), names=[DtMultiLangText(language="en", text=p_label)]),
                         information_delivery_milestone=LoinInformationDeliveryMilestone(
                             guid=uuid.UUID(milestone["guid"]),
                             date=date or None,
@@ -511,7 +514,8 @@ def parse_loin_xml(xml: bytes | str, d: BsddDictionary) -> dict[str, Any]:
         pg, mg = str(purpose.guid), str(milestone.guid)
         if pg not in seen_p:
             seen_p.add(pg)
-            state["purposes"].append({"guid": pg, "name": purpose.names[0].text if purpose.names else pg})
+            p_text = purpose.names[0].text if purpose.names else pg
+            state["purposes"].append({"guid": pg, "code": p_text, "name": p_text})
         if mg not in seen_m:
             seen_m.add(mg)
             state["milestones"].append(

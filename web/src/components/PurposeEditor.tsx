@@ -1,6 +1,6 @@
 import { Modal } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import { PurposeForm } from "../forms/PurposeForm";
+import { PurposeForm, purposeLabel } from "../forms/PurposeForm";
 import { useProject } from "../state/project";
 import { useUi } from "../state/ui";
 import { closePopup } from "./UnsavedGuard";
@@ -14,7 +14,7 @@ export function PurposeEditor() {
   const close = () => useUi.getState().set({ purposeEditor: null });
   const existing = target.guid ? purposes.find((x) => x.guid === target.guid) : undefined;
   return (
-    <Modal opened onClose={() => closePopup(close)} title={existing ? t("Edit Use Case: {{name}}", { name: existing.name }) : t("New Use Case")} size="xl" zIndex={300}>
+    <Modal opened onClose={() => closePopup(close)} title={existing ? t("Edit Use Case: {{name}}", { name: purposeLabel(existing) }) : t("New Use Case")} size="xl" zIndex={300}>
       <PurposeForm
         key={target.guid ?? "new"}
         guid={target.guid}

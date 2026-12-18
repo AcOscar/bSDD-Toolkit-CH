@@ -11,6 +11,7 @@ import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
 import type { Dictionary, DocumentEntry, ProcessEntry, ProcessRelation } from "../types";
 import { documentFullLabel } from "./DocumentForm";
+import { purposeCode, purposeLabel } from "./PurposeForm";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
 export const PROCESS_FIELDS = [
@@ -23,9 +24,9 @@ export const PROCESS_FIELDS = [
 export type ProcessFormState = Record<(typeof PROCESS_FIELDS)[number], string>;
 export type ProcessSection = "general" | "demand" | "documents" | "relations";
 
-/** True if a process relation points to a Group of Properties or a ClassProperty (shown on "Bedarf"). */
+/** True if a process relation is an Information Requirement (GOP, ClassProperty, or unlinked Attribute/Information). */
 export function isDemandRelation(r: ProcessRelation, d?: Dictionary): boolean {
-  if (r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property") return true;
+  if (r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property" || r.RelatedTargetKind === "info_req" || !!r.AttributeInfo) return true;
   if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "document") return false;
   if (!d) return false;
   const ref = r.RelatedProcessUri ?? "";
@@ -39,7 +40,7 @@ export function isDemandRelation(r: ProcessRelation, d?: Dictionary): boolean {
 /** True if a process relation points to a Document (shown on the "Documents" tab). */
 export function isProcessDocumentRelation(r: ProcessRelation, documents: DocumentEntry[]): boolean {
   if (r.RelatedTargetKind === "document") return true;
-  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property") return false;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property" || r.RelatedTargetKind === "info_req" || !!r.AttributeInfo) return false;
   return documents.some((d) => d.guid === r.RelatedProcessUri);
 }
 
@@ -227,13 +228,14 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
                     <Anchor
                       key={uc.guid}
                       size="xs"
+                      title={purposeLabel(uc)}
                       onClick={() => {
                         if (!inline) onCancel?.();
                         openPurpose(uc.guid);
                       }}
                     >
                       <Badge size="sm" variant="light" color="blue" leftSection={<IconTargetArrow size={12} />} style={{ cursor: "pointer" }}>
-                        {uc.name}
+                        {purposeCode(uc)}
                       </Badge>
                     </Anchor>
                   ))}
@@ -306,7 +308,7 @@ export function ProcessForm({ guid, section, inline, onDone, onCancel }: Process
         <Tabs defaultValue="general" keepMounted={false}>
           <Tabs.List mb="sm">
             <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
-            <Tabs.Tab value="demand">{t("Demand")} ({demandRelations.length})</Tabs.Tab>
+            <Tabs.Tab value="demand">{t("Information requirements")} ({demandRelations.length})</Tabs.Tab>
             <Tabs.Tab value="documents">{t("Documents")} ({documentRelations.length})</Tabs.Tab>
             <Tabs.Tab value="relations">{t("Relations")} ({relations.length})</Tabs.Tab>
           </Tabs.List>

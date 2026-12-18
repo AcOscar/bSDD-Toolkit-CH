@@ -382,7 +382,7 @@ def normalize_extras(ctx: Ctx) -> None:
         from bsdd_web.services.loin import drop_dangling
 
         drop_dangling(ctx.extras.loin, set(index))
-    if ctx.extras.processes:
+    if ctx.extras.processes or (ctx.extras.loin and ctx.extras.loin.get("purposes")):
         from .processes import refresh_process_demand_names
 
         refresh_process_demand_names(ctx)

@@ -10,6 +10,7 @@ from bsdd_web.services import loin as L
 from . import Ctx, OpError, op
 from .processes import (
     ENTRY_TEXT_FIELDS as PURPOSE_TEXT_FIELDS,
+    purpose_display_name,
     remove_dangling_cross_relations,
     resolve_entry_relations,
     sync_entry_inverse,
@@ -35,6 +36,26 @@ def _name(name: str) -> str:
     return name
 
 
+def _code(code: str) -> str:
+    code = (code or "").strip()
+    if not code:
+        raise OpError("Code must not be empty")
+    return code
+
+
+def _clean_roles(raw: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip()
+        resp = str(item.get("responsibilities") or "").strip()
+        if not role and not resp:
+            continue
+        out.append({"role": role, "responsibilities": resp})
+    return out
+
+
 @op("loin.init")
 def init(ctx: Ctx) -> None:
     _state(ctx)
@@ -49,21 +70,30 @@ def reset(ctx: Ctx) -> None:
 def add_purpose(
     ctx: Ctx,
     name: str,
+    code: str | None = None,
     description: str | None = None,
     data: dict[str, Any] | None = None,
     relations: list[dict[str, Any]] | None = None,
+    roles: list[dict[str, Any]] | None = None,
 ) -> str:
     state = _state(ctx)
     purposes = state["purposes"]
     guid = str(uuid.uuid4())
-    entry: dict[str, Any] = {"guid": guid, "name": _name(name)}
     fields = dict(data or {})
+    clean_name = _name(name)
+    raw_code = code if code is not None else fields.get("code")
+    clean_code = _code(raw_code) if raw_code is not None else clean_name
+    entry: dict[str, Any] = {"guid": guid, "code": clean_code, "name": clean_name}
     if description is not None and "description" not in fields:
         fields["description"] = description
     for k in PURPOSE_TEXT_FIELDS:
         val = (fields.get(k) or "").strip() if isinstance(fields.get(k), str) else ""
         if val:
             entry[k] = val
+    raw_roles = roles if roles is not None else fields.get("roles")
+    clean_roles = _clean_roles(raw_roles if isinstance(raw_roles, list) else None)
+    if clean_roles:
+        entry["roles"] = clean_roles
     purposes.append(entry)
     if relations:
         new_rels = resolve_entry_relations(ctx, "purpose", relations)
@@ -78,15 +108,21 @@ def update_purpose(
     ctx: Ctx,
     guid: str,
     name: str | None = None,
+    code: str | None = None,
     description: str | None = None,
     data: dict[str, Any] | None = None,
     relations: list[dict[str, Any]] | None = None,
+    roles: list[dict[str, Any]] | None = None,
 ) -> None:
     state = _state(ctx)
     purposes = state["purposes"]
     entry = _find(purposes, guid)
-    old_name = entry["name"]
+    old_display = purpose_display_name(entry)
     fields = dict(data or {})
+    if code is not None:
+        entry["code"] = _code(code)
+    elif "code" in fields:
+        entry["code"] = _code(fields["code"])
     if name is not None:
         entry["name"] = _name(name)
     elif "name" in fields:
@@ -100,6 +136,13 @@ def update_purpose(
                 entry[k] = val
             else:
                 entry.pop(k, None)
+    if roles is not None or "roles" in fields:
+        raw_roles = roles if roles is not None else fields.get("roles")
+        clean_roles = _clean_roles(raw_roles if isinstance(raw_roles, list) else None)
+        if clean_roles:
+            entry["roles"] = clean_roles
+        else:
+            entry.pop("roles", None)
     if relations is not None:
         old_rels = list(entry.get("relations") or [])
         new_rels = resolve_entry_relations(ctx, "purpose", relations)
@@ -108,8 +151,9 @@ def update_purpose(
         else:
             entry.pop("relations", None)
         sync_entry_inverse(ctx, "purpose", entry, old_rels, new_rels)
-    if entry["name"] != old_name:
-        update_cross_relation_names(ctx, guid, entry["name"])
+    new_display = purpose_display_name(entry)
+    if new_display != old_display:
+        update_cross_relation_names(ctx, guid, new_display)
 
 
 @op("loin.add_milestone")
@@ -124,9 +168,10 @@ def add_milestone(ctx: Ctx, name: str, date: str | None = None) -> str:
 def rename(ctx: Ctx, kind: str, guid: str, name: str) -> None:
     state = _state(ctx)
     new_name = _name(name)
-    _find(state[_kind(kind)], guid)["name"] = new_name
+    entry = _find(state[_kind(kind)], guid)
+    entry["name"] = new_name
     if kind == "purpose":
-        update_cross_relation_names(ctx, guid, new_name)
+        update_cross_relation_names(ctx, guid, purpose_display_name(entry))
 
 
 @op("loin.set_milestone_date")

@@ -1,45 +1,73 @@
 import { Anchor, Badge, Button, Grid, Group, Input, Paper, Tabs, Text, TextInput, Textarea } from "@mantine/core";
-import { IconFileText, IconRoute2 } from "@tabler/icons-react";
+import { IconFileText, IconRoute2, IconTargetArrow } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PurposeRolesEditor } from "../components/PurposeRolesEditor";
 import { RelationsEditor } from "../components/fields";
+import { GOP, slugify } from "../model";
 import { attempt } from "../notify";
-import { openDocument, openProcess } from "../state/nav";
+import { openDocument, openProcess, openPurpose } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { useUnsaved } from "../state/unsaved";
-import type { DocumentEntry, LoinEntry, ProcessEntry, PurposeRelation } from "../types";
+import type { Dictionary, DocumentEntry, LoinEntry, ProcessEntry, PurposeRelation, PurposeRole } from "../types";
 import { documentFullLabel } from "./DocumentForm";
 import { SaveBar, mergeRemote, same, snap } from "./SaveBar";
 
 export const PURPOSE_FIELDS = [
+  "code",
   "name",
   "description",
-  "process_owner",
-  "data_owner",
   "trigger",
   "target_benefit",
+  "results",
+  "tools_data_models_formats",
   "short_process",
-  "waveware_modules",
   "operational_data_maintenance",
   "interfaces",
   "normative_basis",
 ] as const;
 
 export type PurposeFormState = Record<(typeof PURPOSE_FIELDS)[number], string>;
-export type PurposeSection = "general" | "processes" | "documents" | "relations";
+export type PurposeSection = "general" | "roles" | "info_req" | "processes" | "documents" | "relations";
 
-/** True if a use case relation points to a Process (shown on the "Processes" tab). */
-export function isPurposeProcessRelation(r: PurposeRelation, processes: ProcessEntry[]): boolean {
-  if (r.RelatedTargetKind === "process") return true;
-  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "document") return false;
-  return processes.some((p) => p.guid === r.RelatedPurposeUri);
+/** Code of a Use Case (falls back to name for legacy entries). */
+export function purposeCode(p: LoinEntry): string {
+  return (p.code ?? "").trim() || p.name;
+}
+
+/** Full display label of a Use Case: "Code – Name" when both exist and differ. */
+export function purposeLabel(p: LoinEntry): string {
+  const code = (p.code ?? "").trim();
+  const name = (p.name ?? "").trim();
+  if (code && name && code !== name) return `${code} – ${name}`;
+  return code || name || p.guid;
+}
+
+/** True if a use case relation is an Information Requirement (GOP, ClassProperty, or unlinked Attribute/Information). */
+export function isPurposeInfoReqRelation(r: PurposeRelation, d?: Dictionary): boolean {
+  if (r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property" || r.RelatedTargetKind === "info_req" || !!r.AttributeInfo) return true;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "document") return false;
+  if (!d) return false;
+  const ref = r.RelatedPurposeUri ?? "";
+  for (const cls of d.Classes ?? []) {
+    if (cls.ClassType === GOP && cls.Code === ref) return true;
+    if (cls.ClassType !== GOP && (cls.ClassProperties ?? []).some((cp) => `${cls.Code}/${cp.Code}` === ref)) return true;
+  }
+  return false;
+}
+
+/** True if a use case relation points to a Process or another Use Case (shown on the "Processes" tab). */
+export function isPurposeProcessRelation(r: PurposeRelation, processes: ProcessEntry[], purposes: LoinEntry[] = []): boolean {
+  if (r.RelatedTargetKind === "process" || r.RelatedTargetKind === "purpose") return true;
+  if (r.RelatedTargetKind === "document" || r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property" || r.RelatedTargetKind === "info_req" || !!r.AttributeInfo) return false;
+  return processes.some((p) => p.guid === r.RelatedPurposeUri) || purposes.some((p) => p.guid === r.RelatedPurposeUri);
 }
 
 /** True if a use case relation points to a Document (shown on the "Documents" tab). */
 export function isPurposeDocumentRelation(r: PurposeRelation, documents: DocumentEntry[]): boolean {
   if (r.RelatedTargetKind === "document") return true;
-  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process") return false;
+  if (r.RelatedTargetKind === "purpose" || r.RelatedTargetKind === "process" || r.RelatedTargetKind === "gop" || r.RelatedTargetKind === "class_property" || r.RelatedTargetKind === "info_req" || !!r.AttributeInfo) return false;
   return documents.some((d) => d.guid === r.RelatedPurposeUri);
 }
 
@@ -51,10 +79,11 @@ export interface PurposeFormProps {
   onCancel?: () => void;
 }
 
-function initial(p: LoinEntry | undefined): { form: PurposeFormState; relations: PurposeRelation[] } {
+function initial(p: LoinEntry | undefined): { form: PurposeFormState; roles: PurposeRole[]; relations: PurposeRelation[] } {
   const form = {} as PurposeFormState;
   for (const k of PURPOSE_FIELDS) form[k] = (p?.[k] as string | null | undefined) ?? "";
-  return { form, relations: p?.relations ?? [] };
+  if (p && !form.code && form.name) form.code = form.name;
+  return { form, roles: p?.roles ?? [], relations: p?.relations ?? [] };
 }
 
 export function PurposeForm({ guid, section, inline, onDone, onCancel }: PurposeFormProps) {
@@ -63,12 +92,14 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
   const doc = useProject((s) => s.doc);
   const existing = guid ? (doc?.extras.loin?.purposes ?? []).find((x) => x.guid === guid) : undefined;
   const [form, setForm] = useState<PurposeFormState>(() => initial(existing).form);
+  const [roles, setRoles] = useState<PurposeRole[]>(() => initial(existing).roles);
   const [relations, setRelations] = useState<PurposeRelation[]>(() => initial(existing).relations);
   const [base, setBase] = useState(() => initial(existing));
   const [busy, setBusy] = useState(false);
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const touch = (k: string) => setTouched((s) => (s[k] ? s : { ...s, [k]: true }));
 
-  const dirty = snap(form, relations) !== snap(base.form, base.relations);
+  const dirty = snap(form, roles, relations) !== snap(base.form, base.roles, base.relations);
   const dirtyRef = useRef(dirty);
   const releaseUnsaved = useUnsaved(dirty && !readOnly, inline ? "page" : "popup");
   dirtyRef.current = dirty;
@@ -76,9 +107,10 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
   const reset = () => {
     const i = initial(existing);
     setForm(i.form);
+    setRoles(i.roles);
     setRelations(i.relations);
     setBase(i);
-    setTouched(false);
+    setTouched({});
   };
 
   const lastGuid = useRef(guid);
@@ -89,6 +121,7 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
     } else if (existing) {
       const next = initial(existing);
       setForm((f) => mergeRemote(f, base.form, next.form) as PurposeFormState);
+      setRoles((r) => (same(r, base.roles) ? next.roles : r));
       setRelations((r) => (same(r, base.relations) ? next.relations : r));
       setBase(next);
     }
@@ -96,15 +129,24 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guid, remoteKey]);
 
+  const allPurposes = useMemo(() => doc?.extras.loin?.purposes ?? [], [doc?.extras.loin?.purposes]);
   const allProcesses = useMemo(() => doc?.extras.processes ?? [], [doc?.extras.processes]);
   const allDocuments = useMemo(() => doc?.extras.documents ?? [], [doc?.extras.documents]);
+  const infoReqRelations = useMemo(
+    () => relations.filter((r) => isPurposeInfoReqRelation(r, doc?.dictionary)),
+    [relations, doc?.dictionary],
+  );
+  const nonInfoReqRelations = useMemo(
+    () => relations.filter((r) => !isPurposeInfoReqRelation(r, doc?.dictionary)),
+    [relations, doc?.dictionary],
+  );
   const processRelations = useMemo(
-    () => relations.filter((r) => isPurposeProcessRelation(r, allProcesses)),
-    [relations, allProcesses],
+    () => relations.filter((r) => isPurposeProcessRelation(r, allProcesses, allPurposes)),
+    [relations, allProcesses, allPurposes],
   );
   const nonProcessRelations = useMemo(
-    () => relations.filter((r) => !isPurposeProcessRelation(r, allProcesses)),
-    [relations, allProcesses],
+    () => relations.filter((r) => !isPurposeProcessRelation(r, allProcesses, allPurposes)),
+    [relations, allProcesses, allPurposes],
   );
   const documentRelations = useMemo(
     () => relations.filter((r) => isPurposeDocumentRelation(r, allDocuments)),
@@ -124,6 +166,16 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
     }
     return allProcesses.filter((pr) => ids.has(pr.guid));
   }, [processRelations, allProcesses, guid]);
+  const linkedUseCases = useMemo(() => {
+    const ids = new Set<string>();
+    for (const r of processRelations) ids.add(r.RelatedPurposeUri);
+    if (guid) {
+      for (const uc of allPurposes) {
+        if (uc.guid !== guid && (uc.relations ?? []).some((r) => r.RelatedPurposeUri === guid)) ids.add(uc.guid);
+      }
+    }
+    return allPurposes.filter((uc) => uc.guid !== guid && ids.has(uc.guid));
+  }, [processRelations, allPurposes, guid]);
   const linkedDocuments = useMemo(() => {
     const ids = new Set(documentRelations.map((r) => r.RelatedPurposeUri));
     return allDocuments.filter((d) => ids.has(d.guid));
@@ -132,33 +184,49 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
   if (!doc) return null;
 
   const setField = (k: keyof PurposeFormState, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const setName = (name: string) =>
+    setForm((f) => {
+      const next: PurposeFormState = { ...f, name };
+      if (!existing && (!f.code || f.code === slugify(f.name ?? ""))) next.code = slugify(name);
+      return next;
+    });
+
+  const codeEmpty = !form.code.trim();
   const nameEmpty = !form.name.trim();
-  const nameError = nameEmpty ? (touched || !!existing) && t("Name must not be empty") : false;
-  const invalid = nameEmpty;
+  const codeError = codeEmpty ? (touched.code || touched.name || !!existing) && t("Code must not be empty") : false;
+  const nameError = nameEmpty ? (touched.name || !!existing) && t("Name must not be empty") : false;
+  const invalid = codeEmpty || nameEmpty;
 
   const save = async () => {
     if (invalid) {
-      setTouched(true);
+      setTouched({ name: true, code: true });
       return;
     }
     setBusy(true);
     const cleaned = {} as PurposeFormState;
     for (const k of PURPOSE_FIELDS) cleaned[k] = form[k].trim();
+    const cleanedRoles = roles
+      .map((r) => ({ role: r.role.trim(), responsibilities: r.responsibilities.trim() }))
+      .filter((r) => r.role || r.responsibilities);
     let ok: string | undefined;
     if (existing) {
       ok = await attempt(() =>
         op("loin.update_purpose", {
           guid: existing.guid,
+          code: cleaned.code,
           name: cleaned.name,
           data: cleaned,
+          roles: cleanedRoles,
           relations,
         }).then(() => existing.guid),
       );
     } else {
       ok = await attempt(() =>
         op<string>("loin.add_purpose", {
+          code: cleaned.code,
           name: cleaned.name,
           data: cleaned,
+          roles: cleanedRoles,
           relations,
         }),
       );
@@ -166,7 +234,8 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
     setBusy(false);
     if (ok) {
       setForm(cleaned);
-      setBase({ form: cleaned, relations });
+      setRoles(cleanedRoles);
+      setBase({ form: cleaned, roles: cleanedRoles, relations });
       releaseUnsaved();
       onDone?.(ok, !existing);
     }
@@ -175,14 +244,28 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
   const parts: Record<PurposeSection, React.ReactNode> = {
     general: (
       <Grid>
-        <Grid.Col span={12}>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
           <TextInput
             label={t("Name")}
             value={form.name}
-            onChange={(e) => setField("name", e.currentTarget.value)}
-            onBlur={() => setTouched(true)}
+            onChange={(e) => setName(e.currentTarget.value)}
+            onBlur={() => touch("name")}
             error={nameError || undefined}
             data-autofocus={!inline || undefined}
+            required
+          />
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
+          <TextInput
+            label={t("Code")}
+            classNames={{ input: "mono" }}
+            value={form.code}
+            onChange={(e) => {
+              touch("code");
+              setField("code", e.currentTarget.value);
+            }}
+            onBlur={() => touch("code")}
+            error={codeError || undefined}
             required
           />
         </Grid.Col>
@@ -192,22 +275,8 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
             value={form.description}
             onChange={(e) => setField("description", e.currentTarget.value)}
             autosize
-            minRows={2}
-            maxRows={8}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            label={t("Process owner")}
-            value={form.process_owner}
-            onChange={(e) => setField("process_owner", e.currentTarget.value)}
-          />
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, sm: 6 }}>
-          <TextInput
-            label={t("Data owner")}
-            value={form.data_owner}
-            onChange={(e) => setField("data_owner", e.currentTarget.value)}
+            minRows={3}
+            maxRows={12}
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
@@ -227,7 +296,27 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
             onChange={(e) => setField("target_benefit", e.currentTarget.value)}
             autosize
             minRows={2}
-            maxRows={6}
+            maxRows={8}
+          />
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
+          <Textarea
+            label={t("Results")}
+            value={form.results}
+            onChange={(e) => setField("results", e.currentTarget.value)}
+            autosize
+            minRows={2}
+            maxRows={8}
+          />
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, sm: 6 }}>
+          <Textarea
+            label={t("Tools / Data / Models / Formats")}
+            value={form.tools_data_models_formats}
+            onChange={(e) => setField("tools_data_models_formats", e.currentTarget.value)}
+            autosize
+            minRows={2}
+            maxRows={8}
           />
         </Grid.Col>
         <Grid.Col span={12}>
@@ -238,13 +327,6 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
             autosize
             minRows={3}
             maxRows={10}
-          />
-        </Grid.Col>
-        <Grid.Col span={12}>
-          <TextInput
-            label={t("Modules in Waveware (codes per use case overview)")}
-            value={form.waveware_modules}
-            onChange={(e) => setField("waveware_modules", e.currentTarget.value)}
           />
         </Grid.Col>
         <Grid.Col span={12}>
@@ -278,9 +360,9 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, sm: 6 }}>
-          <Input.Wrapper label={t("Processes")}>
+          <Input.Wrapper label={t("Processes / Use Cases")}>
             <Paper withBorder px="sm" py={8} radius="md" mt={4}>
-              {linkedProcesses.length > 0 ? (
+              {linkedProcesses.length > 0 || linkedUseCases.length > 0 ? (
                 <Group gap={6} wrap="wrap">
                   {linkedProcesses.map((pr) => (
                     <Anchor
@@ -296,9 +378,24 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
                       </Badge>
                     </Anchor>
                   ))}
+                  {linkedUseCases.map((uc) => (
+                    <Anchor
+                      key={uc.guid}
+                      size="xs"
+                      title={purposeLabel(uc)}
+                      onClick={() => {
+                        if (!inline) onCancel?.();
+                        openPurpose(uc.guid);
+                      }}
+                    >
+                      <Badge size="sm" variant="light" color="blue" leftSection={<IconTargetArrow size={12} />} style={{ cursor: "pointer" }}>
+                        {purposeCode(uc)}
+                      </Badge>
+                    </Anchor>
+                  ))}
                 </Group>
               ) : (
-                <Text size="sm" c="dimmed">{t("No linked processes")}</Text>
+                <Text size="sm" c="dimmed">{t("No linked processes or use cases")}</Text>
               )}
             </Paper>
           </Input.Wrapper>
@@ -330,6 +427,15 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
           </Input.Wrapper>
         </Grid.Col>
       </Grid>
+    ),
+    roles: <PurposeRolesEditor roles={roles} onChange={setRoles} />,
+    info_req: (
+      <RelationsEditor
+        kind="purpose-info-req"
+        relations={infoReqRelations}
+        onChange={(nextInfoReq) => setRelations([...nonInfoReqRelations, ...(nextInfoReq as PurposeRelation[])])}
+        selfCode={guid}
+      />
     ),
     processes: (
       <RelationsEditor
@@ -365,6 +471,8 @@ export function PurposeForm({ guid, section, inline, onDone, onCancel }: Purpose
         <Tabs defaultValue="general" keepMounted={false}>
           <Tabs.List mb="sm">
             <Tabs.Tab value="general">{t("General")}</Tabs.Tab>
+            <Tabs.Tab value="roles">{t("Roles / Responsibilities")} ({roles.length})</Tabs.Tab>
+            <Tabs.Tab value="info_req">{t("Information requirements")} ({infoReqRelations.length})</Tabs.Tab>
             <Tabs.Tab value="processes">{t("Processes")} ({processRelations.length})</Tabs.Tab>
             <Tabs.Tab value="documents">{t("Documents")} ({documentRelations.length})</Tabs.Tab>
             <Tabs.Tab value="relations">{t("Relations")} ({relations.length})</Tabs.Tab>

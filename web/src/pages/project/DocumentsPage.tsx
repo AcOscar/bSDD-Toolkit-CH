@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Badge, Button, Group, Paper, Stack, Table, Text, TextInput, ThemeIcon, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Anchor, Badge, Button, Group, MultiSelect, Paper, Stack, Table, Text, TextInput, ThemeIcon, Title, Tooltip } from "@mantine/core";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -9,6 +9,7 @@ import {
   IconSearch,
   IconTargetArrow,
   IconTrash,
+  IconX,
 } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,14 +17,14 @@ import { useParams } from "react-router-dom";
 import { divider, useContextMenu } from "../../components/ContextMenu";
 import { askConfirm } from "../../components/dialogs";
 import {
-  dtcCategoryText,
+  dtcCategoryDisplay,
   dtcCode1,
-  dtcCode3,
-  dtcSubcategoryText,
+  dtcSubcategoryDisplay,
   effectiveBwd16Categories,
   effectiveBwd16Subcategories,
 } from "../../bwd16";
 import { documentTitle } from "../../forms/DocumentForm";
+import { purposeCode, purposeLabel } from "../../forms/PurposeForm";
 import { attempt } from "../../notify";
 import { go, openProcess, openPurpose } from "../../state/nav";
 import { op, useProject } from "../../state/project";
@@ -31,13 +32,24 @@ import { useReadOnly } from "../../state/readonly";
 import { openUi } from "../../state/ui";
 import type { DocumentEntry, LoinEntry, ProcessEntry } from "../../types";
 
-type SortKey = "code1" | "bwd16" | "code3" | "bwd16_sub" | "dtc" | "dokumentart" | "ergaenzung" | "format" | "qualitaet" | "dokumentation" | "sia_phasen" | "fachbereiche";
+type SortKey =
+  | "category"
+  | "classification"
+  | "dtc"
+  | "dokumentart"
+  | "ergaenzung"
+  | "format"
+  | "qualitaet"
+  | "dokumentation"
+  | "sia_phasen"
+  | "fachbereiche"
+  | "usedBy";
 
-const COLUMNS: { key: SortKey; label: string; mono?: boolean; nowrap?: boolean }[] = [
-  { key: "code1", label: "BWD16 (1)", mono: true, nowrap: true },
-  { key: "bwd16", label: "BWD16 category" },
-  { key: "code3", label: "BWD16 (3)", mono: true, nowrap: true },
-  { key: "bwd16_sub", label: "BWD16 classification" },
+type TableColKey = Exclude<SortKey, "usedBy">;
+
+const COLUMNS: { key: TableColKey; label: string; mono?: boolean; nowrap?: boolean }[] = [
+  { key: "category", label: "Category" },
+  { key: "classification", label: "Classification" },
   { key: "dtc", label: "DTC", mono: true, nowrap: true },
   { key: "dokumentart", label: "Document type" },
   { key: "ergaenzung", label: "Supplement" },
@@ -48,6 +60,30 @@ const COLUMNS: { key: SortKey; label: string; mono?: boolean; nowrap?: boolean }
   { key: "fachbereiche", label: "Disciplines" },
 ];
 
+const EMPTY_TOKEN = "__empty__";
+const USED_TOKEN = "__used__";
+const UNUSED_TOKEN = "__unused__";
+
+function splitTokens(raw: string | null | undefined): string[] {
+  return (raw ?? "")
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function matchesTokenFilter(raw: string | null | undefined, selected: string[]): boolean {
+  if (!selected.length) return true;
+  const tokens = splitTokens(raw);
+  if (!tokens.length) return selected.includes(EMPTY_TOKEN);
+  return tokens.some((tok) => selected.includes(tok));
+}
+
+function matchesSingleFilter(val: string, selected: string[]): boolean {
+  if (!selected.length) return true;
+  if (!val) return selected.includes(EMPTY_TOKEN);
+  return selected.includes(val);
+}
+
 export function DocumentsPage() {
   const { t } = useTranslation();
   const ro = useReadOnly();
@@ -56,6 +92,13 @@ export function DocumentsPage() {
   const doc = useProject((s) => s.doc);
   const openMenu = useContextMenu((s) => s.open);
   const [filter, setFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [classificationFilter, setClassificationFilter] = useState<string[]>([]);
+  const [formatFilter, setFormatFilter] = useState<string[]>([]);
+  const [dokumentationFilter, setDokumentationFilter] = useState<string[]>([]);
+  const [siaFilter, setSiaFilter] = useState<string[]>([]);
+  const [fachbereichFilter, setFachbereichFilter] = useState<string[]>([]);
+  const [usedByFilter, setUsedByFilter] = useState<string[]>([]);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -102,40 +145,201 @@ export function DocumentsPage() {
   }, [allPurposes, allProcesses]);
 
   const cellValue = (d: DocumentEntry, key: SortKey): string => {
-    if (key === "code1") return dtcCode1(d.dtc);
-    if (key === "bwd16") return dtcCategoryText(d.dtc, categories);
-    if (key === "code3") return dtcCode3(d.dtc);
-    if (key === "bwd16_sub") return dtcSubcategoryText(d.dtc, subcategories);
+    if (key === "category") return dtcCategoryDisplay(d.dtc, categories);
+    if (key === "classification") return dtcSubcategoryDisplay(d.dtc, subcategories);
+    if (key === "usedBy") {
+      const used = usageMap.get(d.guid);
+      if (!used) return "";
+      return [...used.purposes.map((u) => purposeLabel(u)), ...used.processes.map((p) => p.name)].join(", ");
+    }
     return String(d[key] ?? "");
+  };
+
+  const categoryOptions = useMemo(() => {
+    const vals = new Set<string>();
+    let hasEmpty = false;
+    for (const d of allDocuments) {
+      const v = dtcCategoryDisplay(d.dtc, categories);
+      if (v) vals.add(v);
+      else hasEmpty = true;
+    }
+    const items = [...vals].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((v) => ({ value: v, label: v }));
+    if (hasEmpty) items.push({ value: EMPTY_TOKEN, label: t("(Empty)") });
+    return items;
+  }, [allDocuments, categories, t]);
+
+  const classificationOptions = useMemo(() => {
+    const selectedCatCodes = new Set(
+      categoryFilter
+        .filter((v) => v !== EMPTY_TOKEN)
+        .map((v) => dtcCode1(v))
+        .filter(Boolean),
+    );
+    const vals = new Set<string>();
+    let hasEmpty = false;
+    for (const d of allDocuments) {
+      const c1 = dtcCode1(d.dtc);
+      if (selectedCatCodes.size > 0 && !selectedCatCodes.has(c1)) continue;
+      const v = dtcSubcategoryDisplay(d.dtc, subcategories);
+      if (v) vals.add(v);
+      else hasEmpty = true;
+    }
+    // Keep already-picked classification values visible so the user can always unpick them
+    for (const picked of classificationFilter) {
+      if (picked !== EMPTY_TOKEN) vals.add(picked);
+      else hasEmpty = true;
+    }
+    const items = [...vals].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((v) => ({ value: v, label: v }));
+    if (hasEmpty) items.push({ value: EMPTY_TOKEN, label: t("(Empty)") });
+    return items;
+  }, [allDocuments, subcategories, categoryFilter, classificationFilter, t]);
+
+  const buildTokenOptions = (getter: (d: DocumentEntry) => string | undefined, numericSort = false) => {
+    const vals = new Set<string>();
+    let hasEmpty = false;
+    for (const d of allDocuments) {
+      const toks = splitTokens(getter(d));
+      if (toks.length === 0) hasEmpty = true;
+      else for (const tok of toks) vals.add(tok);
+    }
+    const items = [...vals]
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: numericSort }))
+      .map((v) => ({ value: v, label: v }));
+    if (hasEmpty) items.push({ value: EMPTY_TOKEN, label: t("(Empty)") });
+    return items;
+  };
+
+  const formatOptions = useMemo(() => buildTokenOptions((d) => d.format), [allDocuments, t]);
+  const dokumentationOptions = useMemo(() => buildTokenOptions((d) => d.dokumentation), [allDocuments, t]);
+  // Lexicographic sort keeps SIA 112 phase order: 11, 21, 22, 31, 32, 33, 41, 51, 52, 53, 6
+  const siaOptions = useMemo(() => buildTokenOptions((d) => d.sia_phasen, false), [allDocuments, t]);
+  const fachbereichOptions = useMemo(() => buildTokenOptions((d) => d.fachbereiche), [allDocuments, t]);
+
+  const usedByOptions = useMemo(() => {
+    const ucCounts = new Map<string, number>();
+    const prCounts = new Map<string, number>();
+    for (const d of allDocuments) {
+      const used = usageMap.get(d.guid);
+      if (!used) continue;
+      for (const u of used.purposes) ucCounts.set(u.guid, (ucCounts.get(u.guid) ?? 0) + 1);
+      for (const p of used.processes) prCounts.set(p.guid, (prCounts.get(p.guid) ?? 0) + 1);
+    }
+    const groups: { group: string; items: { value: string; label: string }[] }[] = [
+      {
+        group: t("Status"),
+        items: [
+          { value: USED_TOKEN, label: t("Used") },
+          { value: UNUSED_TOKEN, label: t("Unused") },
+        ],
+      },
+    ];
+    if (allPurposes.length > 0) {
+      groups.push({
+        group: t("Use Cases"),
+        items: [...allPurposes]
+          .sort((a, b) => purposeLabel(a).localeCompare(purposeLabel(b), undefined, { numeric: true }))
+          .map((u) => {
+            const c = ucCounts.get(u.guid) ?? 0;
+            const lbl = purposeLabel(u);
+            return { value: `uc:${u.guid}`, label: c > 0 ? `${lbl} (${c})` : lbl };
+          }),
+      });
+    }
+    if (allProcesses.length > 0) {
+      groups.push({
+        group: t("Processes"),
+        items: [...allProcesses]
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+          .map((p) => {
+            const c = prCounts.get(p.guid) ?? 0;
+            return { value: `pr:${p.guid}`, label: c > 0 ? `${p.name} (${c})` : p.name };
+          }),
+      });
+    }
+    return groups;
+  }, [allDocuments, allPurposes, allProcesses, usageMap, t]);
+
+  const hasColumnFilters =
+    categoryFilter.length > 0 ||
+    classificationFilter.length > 0 ||
+    formatFilter.length > 0 ||
+    dokumentationFilter.length > 0 ||
+    siaFilter.length > 0 ||
+    fachbereichFilter.length > 0 ||
+    usedByFilter.length > 0;
+  const isFiltered = !!filter.trim() || hasColumnFilters;
+
+  const resetAllFilters = () => {
+    setFilter("");
+    setCategoryFilter([]);
+    setClassificationFilter([]);
+    setFormatFilter([]);
+    setDokumentationFilter([]);
+    setSiaFilter([]);
+    setFachbereichFilter([]);
+    setUsedByFilter([]);
   };
 
   const documents = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    const list = f
-      ? allDocuments.filter((d) =>
-          [
-            dtcCode1(d.dtc),
-            dtcCategoryText(d.dtc, categories),
-            dtcCode3(d.dtc),
-            dtcSubcategoryText(d.dtc, subcategories),
-            d.dtc,
-            d.dokumentart,
-            d.ergaenzung,
-            d.format,
-            d.qualitaet,
-            d.dokumentation,
-            d.sia_phasen,
-            d.fachbereiche,
-            d.guid,
-          ].some((v) => (v ?? "").toLowerCase().includes(f)),
-        )
-      : [...allDocuments];
+    const list = allDocuments.filter((d) => {
+      const catDisp = dtcCategoryDisplay(d.dtc, categories);
+      const clsDisp = dtcSubcategoryDisplay(d.dtc, subcategories);
+      if (!matchesSingleFilter(catDisp, categoryFilter)) return false;
+      if (!matchesSingleFilter(clsDisp, classificationFilter)) return false;
+      if (!matchesTokenFilter(d.format, formatFilter)) return false;
+      if (!matchesTokenFilter(d.dokumentation, dokumentationFilter)) return false;
+      if (!matchesTokenFilter(d.sia_phasen, siaFilter)) return false;
+      if (!matchesTokenFilter(d.fachbereiche, fachbereichFilter)) return false;
+      const used = usageMap.get(d.guid);
+      if (usedByFilter.length > 0) {
+        const totalUsed = (used?.purposes.length ?? 0) + (used?.processes.length ?? 0);
+        const ok = usedByFilter.some((v) => {
+          if (v === USED_TOKEN) return totalUsed > 0;
+          if (v === UNUSED_TOKEN) return totalUsed === 0;
+          if (v.startsWith("uc:")) return !!used?.purposes.some((u) => u.guid === v.slice(3));
+          if (v.startsWith("pr:")) return !!used?.processes.some((p) => p.guid === v.slice(3));
+          return false;
+        });
+        if (!ok) return false;
+      }
+      if (!f) return true;
+      return [
+        catDisp,
+        clsDisp,
+        d.dtc,
+        d.dokumentart,
+        d.ergaenzung,
+        d.format,
+        d.qualitaet,
+        d.dokumentation,
+        d.sia_phasen,
+        d.fachbereiche,
+        d.guid,
+        ...(used?.purposes.map((u) => purposeLabel(u)) ?? []),
+        ...(used?.processes.map((p) => p.name) ?? []),
+      ].some((v) => (v ?? "").toLowerCase().includes(f));
+    });
     if (sort) {
       list.sort((a, b) => cellValue(a, sort.key).localeCompare(cellValue(b, sort.key), undefined, { numeric: true }) * sort.dir);
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allDocuments, filter, sort, categories, subcategories]);
+  }, [
+    allDocuments,
+    filter,
+    categoryFilter,
+    classificationFilter,
+    formatFilter,
+    dokumentationFilter,
+    siaFilter,
+    fachbereichFilter,
+    usedByFilter,
+    sort,
+    categories,
+    subcategories,
+    usageMap,
+  ]);
 
   useEffect(() => {
     if (!current || !bodyRef.current) return;
@@ -164,7 +368,7 @@ export function DocumentsPage() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === "INPUT" || ro) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName) || ro) return;
     if (!current) return;
     const target = allDocuments.find((d) => d.guid === current);
     if (!target) return;
@@ -180,15 +384,27 @@ export function DocumentsPage() {
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? (s.dir === 1 ? { key, dir: -1 } : null) : { key, dir: 1 }));
 
-  const canReorder = !ro && !filter.trim() && !sort;
+  const canReorder = !ro && !isFiltered && !sort;
+
+  const activeFilterCountFor: Partial<Record<SortKey, number>> = {
+    category: categoryFilter.length,
+    classification: classificationFilter.length,
+    format: formatFilter.length,
+    dokumentation: dokumentationFilter.length,
+    sia_phasen: siaFilter.length,
+    fachbereiche: fachbereichFilter.length,
+    usedBy: usedByFilter.length,
+  };
 
   return (
     <div className="page fill">
       <div className="page-inner fill" style={{ maxWidth: "none" }}>
-        <Group justify="space-between" align="center" mb="sm" gap="sm" wrap="wrap">
+        <Group justify="space-between" align="center" mb="xs" gap="sm" wrap="wrap">
           <Group gap="xs" wrap="nowrap">
             <Title order={2}>{t("Documents")}</Title>
-            <Badge size="lg" variant="light" color="gray">{allDocuments.length}</Badge>
+            <Badge size="lg" variant="light" color={isFiltered ? "blue" : "gray"}>
+              {isFiltered ? `${documents.length} / ${allDocuments.length}` : allDocuments.length}
+            </Badge>
           </Group>
           <Group gap="xs" wrap="nowrap">
             <TextInput
@@ -198,11 +414,119 @@ export function DocumentsPage() {
               onChange={(e) => setFilter(e.currentTarget.value)}
               w={260}
             />
+            {isFiltered && (
+              <Button variant="subtle" color="gray" size="sm" leftSection={<IconX size={14} />} onClick={resetAllFilters}>
+                {t("Reset filters")}
+              </Button>
+            )}
             <Button data-edit leftSection={<IconPlus size={14} />} onClick={openNew}>
               {t("New Document")}
             </Button>
           </Group>
         </Group>
+
+        {allDocuments.length > 0 && (
+          <Group gap="xs" mb="sm" align="flex-start" wrap="wrap">
+            <MultiSelect
+              size="xs"
+              placeholder={t("Category")}
+              aria-label={t("Category")}
+              data={categoryOptions}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 175px", minWidth: 155 }}
+            />
+            <MultiSelect
+              size="xs"
+              placeholder={t("Classification")}
+              aria-label={t("Classification")}
+              data={classificationOptions}
+              value={classificationFilter}
+              onChange={setClassificationFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 195px", minWidth: 165 }}
+            />
+            <MultiSelect
+              size="xs"
+              placeholder={t("Format")}
+              aria-label={t("Format")}
+              data={formatOptions}
+              value={formatFilter}
+              onChange={setFormatFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 140px", minWidth: 130 }}
+            />
+            <MultiSelect
+              size="xs"
+              placeholder={t("Documentation")}
+              aria-label={t("Documentation")}
+              data={dokumentationOptions}
+              value={dokumentationFilter}
+              onChange={setDokumentationFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 175px", minWidth: 150 }}
+            />
+            <MultiSelect
+              size="xs"
+              placeholder={t("SIA phases")}
+              aria-label={t("SIA phases")}
+              data={siaOptions}
+              value={siaFilter}
+              onChange={setSiaFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 135px", minWidth: 120 }}
+            />
+            <MultiSelect
+              size="xs"
+              placeholder={t("Disciplines")}
+              aria-label={t("Disciplines")}
+              data={fachbereichOptions}
+              value={fachbereichFilter}
+              onChange={setFachbereichFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 180px", minWidth: 155 }}
+            />
+            <MultiSelect
+              size="xs"
+              placeholder={t("Used by")}
+              aria-label={t("Used by")}
+              data={usedByOptions}
+              value={usedByFilter}
+              onChange={setUsedByFilter}
+              searchable
+              clearable
+              hidePickedOptions
+              maxDropdownHeight={260}
+              comboboxProps={{ zIndex: 400 }}
+              style={{ flex: "1 1 175px", minWidth: 150 }}
+            />
+          </Group>
+        )}
 
         {allDocuments.length === 0 ? (
           <Stack align="center" justify="center" style={{ flex: 1 }} gap="sm" p="xl">
@@ -216,20 +540,47 @@ export function DocumentsPage() {
         ) : (
           <Paper withBorder radius="md" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div ref={bodyRef} style={{ flex: 1, overflow: "auto" }} tabIndex={-1} onKeyDown={onKeyDown}>
-              <Table stickyHeader highlightOnHover verticalSpacing="xs" horizontalSpacing="sm" style={{ minWidth: 1520 }}>
+              <Table stickyHeader highlightOnHover verticalSpacing="xs" horizontalSpacing="sm" style={{ minWidth: 1420 }}>
                 <Table.Thead>
                   <Table.Tr>
-                    {COLUMNS.map((col) => (
-                      <Table.Th
-                        key={col.key}
-                        onClick={() => toggleSort(col.key)}
-                        style={{ cursor: "pointer", userSelect: "none", whiteSpace: "nowrap" }}
-                      >
-                        {col.key === "dtc" ? col.label : t(col.label)}
-                        {sort?.key === col.key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
-                      </Table.Th>
-                    ))}
-                    <Table.Th style={{ whiteSpace: "nowrap" }}>{t("Used by")}</Table.Th>
+                    {COLUMNS.map((col) => {
+                      const activeCount = activeFilterCountFor[col.key] ?? 0;
+                      return (
+                        <Table.Th
+                          key={col.key}
+                          onClick={() => toggleSort(col.key)}
+                          style={{ cursor: "pointer", userSelect: "none", whiteSpace: "nowrap" }}
+                        >
+                          <Group gap={4} wrap="nowrap">
+                            <span>
+                              {col.key === "dtc" ? col.label : t(col.label)}
+                              {sort?.key === col.key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+                            </span>
+                            {activeCount > 0 && (
+                              <Badge size="xs" circle variant="filled" color="blue">
+                                {activeCount}
+                              </Badge>
+                            )}
+                          </Group>
+                        </Table.Th>
+                      );
+                    })}
+                    <Table.Th
+                      onClick={() => toggleSort("usedBy")}
+                      style={{ cursor: "pointer", userSelect: "none", whiteSpace: "nowrap" }}
+                    >
+                      <Group gap={4} wrap="nowrap">
+                        <span>
+                          {t("Used by")}
+                          {sort?.key === "usedBy" ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+                        </span>
+                        {(activeFilterCountFor.usedBy ?? 0) > 0 && (
+                          <Badge size="xs" circle variant="filled" color="blue">
+                            {activeFilterCountFor.usedBy}
+                          </Badge>
+                        )}
+                      </Group>
+                    </Table.Th>
                     {!ro && <Table.Th w={116} />}
                   </Table.Tr>
                 </Table.Thead>
@@ -265,7 +616,7 @@ export function DocumentsPage() {
                             style={{
                               verticalAlign: "top",
                               whiteSpace: col.nowrap ? "nowrap" : "pre-wrap",
-                              fontWeight: col.key === "dtc" || col.key === "code1" ? 600 : undefined,
+                              fontWeight: col.key === "dtc" ? 600 : undefined,
                             }}
                           >
                             {cellValue(d, col.key)}
@@ -278,6 +629,7 @@ export function DocumentsPage() {
                                 <Anchor
                                   key={uc.guid}
                                   size="xs"
+                                  title={purposeLabel(uc)}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openPurpose(uc.guid);
@@ -285,7 +637,7 @@ export function DocumentsPage() {
                                   onDoubleClick={(e) => e.stopPropagation()}
                                 >
                                   <Badge size="xs" variant="light" color="blue" leftSection={<IconTargetArrow size={10} />} style={{ cursor: "pointer" }}>
-                                    {uc.name}
+                                    {purposeCode(uc)}
                                   </Badge>
                                 </Anchor>
                               ))}

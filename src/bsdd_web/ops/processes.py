@@ -12,12 +12,11 @@ from .helpers import GOP
 
 ENTRY_TEXT_FIELDS = (
     "description",
-    "process_owner",
-    "data_owner",
     "trigger",
     "target_benefit",
+    "results",
+    "tools_data_models_formats",
     "short_process",
-    "waveware_modules",
     "operational_data_maintenance",
     "interfaces",
     "normative_basis",
@@ -76,6 +75,14 @@ def _purposes_of(ctx: Ctx) -> list[dict[str, Any]]:
     return purposes if isinstance(purposes, list) else []
 
 
+def purpose_display_name(entry: dict[str, Any]) -> str:
+    code = (entry.get("code") or "").strip()
+    name = (entry.get("name") or "").strip()
+    if code and name and code != name:
+        return f"{code} – {name}"
+    return code or name or entry.get("guid", "")
+
+
 def _target_lookup(ctx: Ctx) -> dict[str, tuple[str, dict[str, Any]]]:
     """Map GUID -> (target_kind, entry) across both Use Cases and Processes."""
     out: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -107,9 +114,9 @@ def _demand_target_lookup(ctx: Ctx) -> dict[str, tuple[str, str]]:
 
 def refresh_process_demand_names(ctx: Ctx) -> None:
     """Keep cached target names for GOP / ClassProperty relations in sync with dictionary renames."""
-    if not ctx.extras.processes:
-        return
     demand = _demand_target_lookup(ctx)
+    if not demand:
+        return
     for pr in ctx.extras.processes:
         for rel in pr.get("relations") or []:
             ref = rel.get("RelatedProcessUri")
@@ -117,6 +124,13 @@ def refresh_process_demand_names(ctx: Ctx) -> None:
                 tkind, dname = demand[ref]
                 rel["RelatedTargetKind"] = tkind
                 rel["RelatedProcessName"] = dname
+    for uc in _purposes_of(ctx):
+        for rel in uc.get("relations") or []:
+            ref = rel.get("RelatedPurposeUri")
+            if ref in demand:
+                tkind, dname = demand[ref]
+                rel["RelatedTargetKind"] = tkind
+                rel["RelatedPurposeName"] = dname
 
 
 def _document_display_name(entry: dict[str, Any]) -> str:
@@ -134,26 +148,30 @@ def _document_lookup(ctx: Ctx) -> dict[str, str]:
 def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
     targets = _target_lookup(ctx)
     docs = _document_lookup(ctx)
-    demand = _demand_target_lookup(ctx) if owner_kind == "process" else {}
+    demand = _demand_target_lookup(ctx)
     uk = _uri_key(owner_kind)
     nk = _name_key(owner_kind)
     out: list[dict[str, Any]] = []
     for item in raw:
         target = (item.get(uk) or "").strip()
-        if not target:
-            raise OpError("Relation target must not be empty")
+        attr_info = (item.get("AttributeInfo") or "").strip()
+        if not target and not attr_info:
+            raise OpError("Relation target or attribute/information must not be empty")
         default_ref = (
-            target in demand
+            bool(attr_info)
+            or target in demand
             or target in docs
-            or (owner_kind == "purpose" and target in targets and targets[target][0] == "process")
+            or (owner_kind == "purpose" and target in targets)
         )
         rtype = (item.get("RelationType") or ("HasReference" if default_ref else "")).strip()
         if rtype not in ENTRY_RELATION_TYPES:
             raise OpError(f"Invalid relation type '{rtype}'")
         rel: dict[str, Any] = {"RelationType": rtype, uk: target}
-        if target in targets:
+        if not target and attr_info:
+            rel["RelatedTargetKind"] = "info_req"
+        elif target in targets:
             tkind, tentry = targets[target]
-            rel[nk] = tentry["name"]
+            rel[nk] = purpose_display_name(tentry) if tkind == "purpose" else tentry["name"]
             rel["RelatedTargetKind"] = tkind
         elif target in docs:
             rel[nk] = docs[target]
@@ -165,8 +183,14 @@ def resolve_entry_relations(ctx: Ctx, owner_kind: str, raw: list[dict[str, Any]]
         else:
             if item.get(nk):
                 rel[nk] = str(item[nk]).strip()
-            if item.get("RelatedTargetKind") in ("purpose", "process", "gop", "class_property", "document"):
+            if item.get("RelatedTargetKind") in ("purpose", "process", "gop", "class_property", "document", "info_req"):
                 rel["RelatedTargetKind"] = item["RelatedTargetKind"]
+        if attr_info:
+            rel["AttributeInfo"] = attr_info
+        if item.get("Requirement"):
+            rel["Requirement"] = str(item["Requirement"]).strip()
+        if item.get("DataSource"):
+            rel["DataSource"] = str(item["DataSource"]).strip()
         if item.get("OwnedUri"):
             rel["OwnedUri"] = str(item["OwnedUri"]).strip()
         out.append(rel)
@@ -213,7 +237,7 @@ def sync_entry_inverse(
                     {
                         "RelationType": inverse,
                         end_uk: start_guid,
-                        end_nk: start["name"],
+                        end_nk: purpose_display_name(start) if owner_kind == "purpose" else start["name"],
                         "RelatedTargetKind": owner_kind,
                     }
                 )

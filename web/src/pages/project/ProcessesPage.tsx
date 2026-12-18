@@ -195,7 +195,7 @@ function ProcessDetail({ guid }: { guid: string }) {
 
   const formSections: [ProcessSection, string][] = [
     ["general", t("General")],
-    ["demand", t("Demand")],
+    ["demand", t("Information requirements")],
     ["documents", t("Documents")],
     ["relations", t("Relations")],
   ];
@@ -211,7 +211,7 @@ function ProcessDetail({ guid }: { guid: string }) {
           <div style={{ minWidth: 0 }}>
             <Group gap={8}>
               <Title order={3} style={{ wordBreak: "break-word" }}>{process.name}</Title>
-              <Badge variant="light">{t("Demand")}: {demandCount}</Badge>
+              <Badge variant="light">{t("Information requirements")}: {demandCount}</Badge>
               <Badge variant="outline" color="gray">{t("{{n}} relations", { n: (process.relations ?? []).length })}</Badge>
               {process.aris_process && <Badge variant="light" color="teal">{process.aris_process}</Badge>}
             </Group>

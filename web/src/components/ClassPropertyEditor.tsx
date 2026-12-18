@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Grid, Group, Modal, SegmentedControl, Select, Tabs, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
 import { Toggle } from "./Toggle";
-import { IconEdit, IconExternalLink, IconLock, IconPlus, IconRoute2 } from "@tabler/icons-react";
+import { IconEdit, IconExternalLink, IconLock, IconPlus, IconRoute2, IconTargetArrow } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GOP, clean, codeFromUri, cpKey, inheritanceParent, inheritedKeys, internalCode, isUri, psetsOfClass, uniqueCode } from "../model";
 import { attempt } from "../notify";
-import { openProcess } from "../state/nav";
+import { purposeCode, purposeLabel } from "../forms/PurposeForm";
+import { openProcess, openPurpose } from "../state/nav";
 import { op, useProject } from "../state/project";
 import { useReadOnly } from "../state/readonly";
 import { openUi, useUi } from "../state/ui";
@@ -59,6 +60,11 @@ export function ClassPropertyEditor() {
     if (!cls || !existing || !doc) return [];
     const ref = `${cls.Code}/${existing.Code}`;
     return (doc.extras.processes ?? []).filter((pr) => (pr.relations ?? []).some((r) => r.RelatedProcessUri === ref));
+  }, [cls, existing, doc]);
+  const linkedPurposes = useMemo(() => {
+    if (!cls || !existing || !doc) return [];
+    const ref = `${cls.Code}/${existing.Code}`;
+    return (doc.extras.loin?.purposes ?? []).filter((uc) => (uc.relations ?? []).some((r) => r.RelatedPurposeUri === ref));
   }, [cls, existing, doc]);
   if (!target || !cls || !doc) return null;
   const d = doc.dictionary;
@@ -198,10 +204,10 @@ export function ClassPropertyEditor() {
                   </Text>
                 </Grid.Col>
               )}
-              {linkedProcesses.length > 0 && (
+              {(linkedProcesses.length > 0 || linkedPurposes.length > 0) && (
                 <Grid.Col span={12}>
                   <Group gap={6} wrap="wrap">
-                    <Text size="xs" c="dimmed">{t("Processes")}:</Text>
+                    <Text size="xs" c="dimmed">{t("Processes / Use Cases")}:</Text>
                     {linkedProcesses.map((pr) => (
                       <Anchor
                         key={pr.guid}
@@ -215,6 +221,23 @@ export function ClassPropertyEditor() {
                       >
                         <Badge size="sm" variant="light" color="teal" leftSection={<IconRoute2 size={12} />} style={{ cursor: "pointer" }}>
                           {pr.name}
+                        </Badge>
+                      </Anchor>
+                    ))}
+                    {linkedPurposes.map((uc) => (
+                      <Anchor
+                        key={uc.guid}
+                        size="xs"
+                        title={purposeLabel(uc)}
+                        onClick={() =>
+                          closePopup(() => {
+                            close();
+                            openPurpose(uc.guid);
+                          })
+                        }
+                      >
+                        <Badge size="sm" variant="light" color="blue" leftSection={<IconTargetArrow size={12} />} style={{ cursor: "pointer" }}>
+                          {purposeCode(uc)}
                         </Badge>
                       </Anchor>
                     ))}

@@ -3,6 +3,7 @@ import { Group, Table, Text, Tooltip } from "@mantine/core";
 import { IconCheck, IconMinus } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { purposeCode, purposeLabel } from "../forms/PurposeForm";
 import type { LoinState } from "../types";
 
 export const specKey = (p: string, m: string) => `${p}|${m}`;
@@ -158,8 +159,11 @@ export function LoinMatrix({
               <Table.Tr key={p.guid}>
                 <Table.Th>
                   <Group gap={8} wrap="nowrap">
-                    <Check state={state(row)} disabled={none(row)} onClick={() => flip(row)} label={p.name} size={18} />
-                    <Text size="sm" fw={600} truncate>{p.name}</Text>
+                    <Check state={state(row)} disabled={none(row)} onClick={() => flip(row)} label={purposeLabel(p)} size={18} />
+                    <div style={{ minWidth: 0 }}>
+                      <Text size="sm" fw={600} truncate>{purposeCode(p)}</Text>
+                      {p.code && p.name && p.code !== p.name && <Text size="xs" c="dimmed" truncate>{p.name}</Text>}
+                    </div>
                   </Group>
                 </Table.Th>
                 {milestones.map((m) => {

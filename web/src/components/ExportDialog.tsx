@@ -23,6 +23,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DayField } from "./fields";
 import { api, downloadFile } from "../api";
+import { purposeLabel } from "../forms/PurposeForm";
 import { notifyError, notifyOk } from "../notify";
 import { useProject } from "../state/project";
 import { storageGet, storageSet, useSettings } from "../state/settings";
@@ -77,7 +78,7 @@ export function ExportDialog() {
   const entityItems = useMemo(
     () =>
       kind === "use-cases"
-        ? purposes.map((u) => ({ guid: u.guid, name: u.name, sub: u.description || "" }))
+        ? purposes.map((u) => ({ guid: u.guid, name: purposeLabel(u), sub: u.description || "" }))
         : kind === "processes"
           ? processes.map((p) => ({ guid: p.guid, name: p.name, sub: p.aris_process || p.description || "" }))
           : [],
@@ -289,8 +290,8 @@ export function ExportDialog() {
 
                 <Text size="xs" c="dimmed">
                   {kind === "use-cases"
-                    ? t("Includes all use case fields, linked processes, linked documents, relations and LOIN references.")
-                    : t("Includes all process fields (incl. ARIS process), demand (groups of properties & class properties), linked use cases, linked documents and relations.")}
+                    ? t("Includes all use case fields, information requirements (incl. Pflicht & Datenquelle), linked processes, linked documents, relations and LOIN references.")
+                    : t("Includes all process fields (incl. ARIS process), information requirements (incl. Pflicht & Datenquelle), linked use cases, linked documents and relations.")}
                 </Text>
               </>
             )}
